@@ -1,6 +1,9 @@
 import './styles.css';
 import { ACCEPT, BADGE, detectFormat, extOf } from './detect.js';
 
+// 문서용 대체 글꼴 목록 (public/fonts). 첫 화면을 막지 않도록 시작 후에 붙인다.
+document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './fonts/fonts.css' }));
+
 const $ = (id) => document.getElementById(id);
 const els = {
   viewport: $('viewport'),
@@ -517,6 +520,13 @@ if (isNativeApp) {
       console.error('DocIntent', message);
       showError(userError('파일을 받지 못했어요', '다른 앱에서 파일을 넘겨받는 중에 문제가 생겼어요.'));
     });
+
+    // 새 버전 확인 (파일 여는 일과 겹치지 않게 조금 뒤에)
+    setTimeout(() => {
+      import('./update.js')
+        .then((m) => m.checkForUpdate(registerPlugin('AppUpdate')))
+        .catch((e) => console.warn('update check', e));
+    }, 3000);
   })();
 }
 

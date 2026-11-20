@@ -89,4 +89,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 앱 안에서 새 버전으로 업데이트 (설치 전에 안드로이드가 사용자에게 확인받는다) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

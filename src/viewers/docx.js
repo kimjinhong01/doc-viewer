@@ -1,5 +1,6 @@
 import { renderAsync } from 'docx-preview';
 import { createZoomBox, trackPages } from '../core/paged.js';
+import { patchFonts } from '../core/fonts.js';
 
 export default async function openDocx({ container, scroller, bytes, onPageChange }) {
   const box = createZoomBox(container);
@@ -26,6 +27,8 @@ export default async function openDocx({ container, scroller, bytes, onPageChang
     }
     throw err;
   }
+
+  patchFonts(box.el);
 
   // 링크는 새 창(외부 브라우저)에서 열리게
   for (const a of box.el.querySelectorAll('a[href]')) {

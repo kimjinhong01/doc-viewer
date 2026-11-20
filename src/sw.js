@@ -9,10 +9,12 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
-// 큰 파일(한글 엔진 WASM, PDF 글꼴/CMap)은 처음 쓸 때 받아서 보관한다.
+// 큰 파일(한글 엔진 WASM, PDF 글꼴/CMap, 문서용 대체 글꼴)은 처음 쓸 때 받아서 보관한다.
 registerRoute(
   ({ url, request }) =>
-    request.method === 'GET' && url.origin === self.location.origin && (url.pathname.endsWith('.wasm') || url.pathname.includes('/pdfjs/')),
+    request.method === 'GET' &&
+    url.origin === self.location.origin &&
+    (url.pathname.endsWith('.wasm') || url.pathname.includes('/pdfjs/') || url.pathname.includes('/fonts/files/')),
   new CacheFirst({ cacheName: 'doc-viewer-large' }),
 );
 

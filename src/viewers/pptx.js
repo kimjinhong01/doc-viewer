@@ -1,5 +1,6 @@
 import { init } from 'pptx-preview';
 import { createZoomBox, trackPages } from '../core/paged.js';
+import { patchFonts } from '../core/fonts.js';
 
 const SLIDE_WIDTH = 960;
 
@@ -18,6 +19,8 @@ export default async function openPptx({ container, scroller, bytes, onPageChang
       cause: err,
     });
   }
+
+  patchFonts(box.el);
 
   const slides = () => box.el.querySelectorAll('.pptx-preview-slide-wrapper');
   const tracker = trackPages(scroller, slides, onPageChange);

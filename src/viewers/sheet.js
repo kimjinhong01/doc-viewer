@@ -4,6 +4,7 @@
 import * as XLSX from 'xlsx';
 import { decodeText } from '../detect.js';
 import { createZoomBox } from '../core/paged.js';
+import { fontKind } from '../core/fonts.js';
 
 const ROW_LIMIT = 3000;
 const COL_LIMIT = 256;
@@ -126,7 +127,10 @@ const esc = (s) =>
 function fontCss(font, color) {
   if (!font) return '';
   let css = '';
-  if (font.name) css += `font-family:"${String(font.name).replace(/["\\<>]/g, '')}",var(--xl-font);`;
+  if (font.name) {
+    const name = String(font.name).replace(/["\\<>]/g, '');
+    css += `font-family:"${name}",${fontKind(name) === 'serif' ? 'var(--xl-serif)' : 'var(--xl-font)'};`;
+  }
   if (font.size) css += `font-size:${(font.size * 4) / 3}px;`;
   if (font.bold) css += 'font-weight:700;';
   if (font.italic) css += 'font-style:italic;';

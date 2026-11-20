@@ -267,6 +267,35 @@ body {
   z-index: 30;
 }
 .status.error { background: #b3261e; }
+
+/* 안드로이드 앱 새 버전 알림 */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 24px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--bar-bg);
+  color: var(--bar-fg);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  z-index: 31;
+}
+.update-bar[hidden] { display: none; }
+.update-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.update-text strong { font-size: 15px; }
+.update-text span { font-size: 13px; color: var(--bar-muted); line-height: 1.35; }
+.update-actions .btn-ghost { color: var(--bar-muted); }
+.update-actions .btn-ghost:hover { color: var(--bar-fg); }
+.update-actions { flex: none; display: flex; gap: 4px; }
+.update-actions button { height: 40px; padding: 0 14px; font-size: 14px; }
+.update-actions button:disabled { opacity: 0.5; cursor: default; }
 .status.error .spinner { display: none; }
 .spinner {
   flex: none;
@@ -432,6 +461,9 @@ body {
 .notice p { margin: 0; color: var(--muted); font-size: 14px; }
 
 /* DOCX (docx-preview) */
+/* 글꼴 지정이 없는 글자는 휴대폰 시스템 글꼴 대신 앱에 든 글꼴로 */
+.docx-box,
+.pptx-box { font-family: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
 .docx-box .docx-wrapper {
   background: transparent !important;
   padding: 16px 12px 28px !important;
@@ -508,7 +540,10 @@ body {
 .text-note { margin: 16px 0 0; color: var(--muted); font-size: 13px; }
 
 /* 엑셀 */
-.sheet-doc { --xl-font: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Calibri, sans-serif; }
+.sheet-doc {
+  --xl-font: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Calibri, sans-serif;
+  --xl-serif: "바탕", "Batang", "AppleMyungjo", "Nanum Myeongjo", serif;
+}
 .sheet-doc.with-tabs { padding-bottom: 48px; }
 .sheet-box { margin: 0; background: #fff; }
 .xl {

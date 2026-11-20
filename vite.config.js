@@ -12,7 +12,8 @@ const csp = (android) => [
   "font-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' data: blob:",
+  // 안드로이드 앱은 새 버전이 있는지 GitHub 릴리스 정보를 확인한다.
+  `connect-src 'self' data: blob:${android ? ' https://api.github.com' : ''}`,
   "object-src 'none'",
   "frame-src 'none'",
   "base-uri 'self'",

@@ -12,6 +12,10 @@
 | 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG |
 | 텍스트 | 직접 구현 | UTF-8 / CP949 자동 인식, JSON 자동 정렬 |
 
+문서에 쓰인 글꼴(함초롬바탕, 맑은 고딕 등)이 기기에 없으면 앱에 들어 있는 무료 글꼴로 대신 보여 준다.
+명조 계열은 **나눔명조**, 고딕 계열은 **Noto Sans KR** (둘 다 SIL OFL, `public/fonts/LICENSE-*.txt`).
+휴대폰에는 명조 계열 한글 글꼴이 없어서, 이게 없으면 모든 문서가 휴대폰 기본 글꼴로 바뀌어 보인다.
+
 ## 사용법
 
 - **열기**: `열기` 버튼, `Ctrl+O`, 또는 창에 파일을 끌어다 놓기
@@ -40,6 +44,11 @@ npm run apk           # release\DocViewer-<버전>.apk 생성
 - 같은 웹 코드를 Capacitor 로 감싼 앱. 한글 엔진까지 앱 안에 들어 있어 처음부터 오프라인으로 열린다.
 - 파일 관리자·카카오톡에서 한글/PDF/워드/엑셀/PPT 파일을 누르면 "연결 프로그램" 목록에 뜬다
   (`android/app/src/main/AndroidManifest.xml` 의 intent-filter, `DocIntentPlugin.java`).
+- **업데이트**: 앱을 켤 때 GitHub 릴리스(`releases/latest`)에 더 높은 버전의 APK 가 있으면 화면 아래에
+  알림이 뜨고, [업데이트]를 누르면 앱 안에서 받아 설치 화면을 연다 (`src/update.js`, `AppUpdatePlugin.java`).
+  처음 한 번은 "이 출처의 앱 설치 허용"을 켜야 한다.
+  새 버전을 낼 때는 `package.json` 의 version 과 `android/app/build.gradle` 의 versionCode/versionName 을 올리고,
+  `npm run apk` 로 만든 APK 를 `v<버전>` 태그의 릴리스에 올린다. 서명 키가 같아야 업데이트로 설치된다.
 - 빌드 도구(JDK 21, Android SDK)는 프로젝트 폴더 옆 `../.toolchain` 에 둔다.
 - 서명 키는 `../.secrets` 에 처음 한 번 만들어진다. **이 키를 잃어버리면 같은 앱으로 업데이트할 수 없으니 백업해 둘 것.**
   저장소에는 올라가지 않는다.
@@ -65,6 +74,7 @@ npm run dev           # http://localhost:5178
 - `src/main.js` — 화면, 툴바, 확대/축소, 파일 받기 (드래그앤드롭 / Windows 연결 프로그램 / PWA 공유)
 - `src/detect.js` — 확장자 + 파일 내용으로 형식 판별, 텍스트 인코딩 판별
 - `src/core/paged.js` — 쪽 단위 문서(PDF·한글)의 지연 렌더링
+- `src/core/fonts.js` — 문서 글꼴 목록 뒤에 대체 한글 글꼴 붙이기 (`public/fonts` 는 `scripts/copy-assets.mjs` 가 만든다)
 - `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다)
 - `electron/` — Windows 앱 (app:// 프로토콜, 파일 연결, 단일 창)
 - `src/sw.js` — 오프라인 캐시, 안드로이드 공유 받기
