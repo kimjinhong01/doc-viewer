@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// 배포본(웹/Windows)에만 적용하는 보안 정책: 문서 안의 스크립트가 실행되지 않게 막는다.
-const CSP = [
+// 배포본에만 적용하는 보안 정책: 문서 안의 스크립트가 실행되지 않게 막는다.
+// 안드로이드 앱(--mode android)은 오래된 WebView 에서 Capacitor 가 인라인 스크립트로
+// 브리지를 넣으므로 그 경우만 inline 을 허용한다.
+const csp = (android) => [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  `script-src 'self' 'wasm-unsafe-eval'${android ? " 'unsafe-inline'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data: blob:",
@@ -17,16 +19,16 @@ const CSP = [
   "form-action 'none'",
 ].join('; ');
 
-const cspPlugin = {
+const cspPlugin = (android) => ({
   name: 'doc-viewer-csp',
   apply: 'build',
   transformIndexHtml(html) {
     return html.replace(
       '<meta charset="UTF-8" />',
-      `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`,
+      `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp(android)}" />`,
     );
   },
-};
+});
 
 // 바탕화면 PWA 에서 "연결 프로그램"으로 열 수 있는 형식
 const FILE_TYPES = {
@@ -41,7 +43,7 @@ const FILE_TYPES = {
   'text/plain': ['.txt', '.log', '.md'],
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   build: {
     target: 'es2022',
@@ -56,7 +58,9 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [
-    cspPlugin,
+    cspPlugin(mode === 'android'),
+    // 안드로이드 앱은 파일이 앱 안에 들어 있으므로 오프라인 캐시(서비스 워커)가 필요 없다.
+    mode !== 'android' &&
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
@@ -95,4 +99,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

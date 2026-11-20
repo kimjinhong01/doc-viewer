@@ -31,7 +31,20 @@ npm run dist:win      # release\DocViewer-Setup-<버전>.exe 생성
 - 코드 서명을 하지 않아서 처음 설치할 때 "Windows의 PC 보호" 창이 뜰 수 있다 → `추가 정보` → `실행`.
 - 설치 없이 바로 실행: `npm run app`
 
-## 모바일 (안드로이드 / 아이폰)
+## 안드로이드 앱 (APK)
+
+```powershell
+npm run apk           # release\DocViewer-<버전>.apk 생성
+```
+
+- 같은 웹 코드를 Capacitor 로 감싼 앱. 한글 엔진까지 앱 안에 들어 있어 처음부터 오프라인으로 열린다.
+- 파일 관리자·카카오톡에서 한글/PDF/워드/엑셀/PPT 파일을 누르면 "연결 프로그램" 목록에 뜬다
+  (`android/app/src/main/AndroidManifest.xml` 의 intent-filter, `DocIntentPlugin.java`).
+- 빌드 도구(JDK 21, Android SDK)는 프로젝트 폴더 옆 `../.toolchain` 에 둔다.
+- 서명 키는 `../.secrets` 에 처음 한 번 만들어진다. **이 키를 잃어버리면 같은 앱으로 업데이트할 수 없으니 백업해 둘 것.**
+  저장소에는 올라가지 않는다.
+
+## 모바일 웹앱 (안드로이드 / 아이폰)
 
 **주소: https://kimjinhong01.github.io/doc-viewer/**
 

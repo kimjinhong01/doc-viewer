@@ -14,8 +14,9 @@
   --page-shadow: 0 1px 3px rgba(20, 25, 40, 0.18), 0 4px 14px rgba(20, 25, 40, 0.08);
   --radius: 10px;
   --bar-h: 52px;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* 안드로이드 앱은 --safe-area-inset-* 를 넣어 준다 */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   color-scheme: light;
 }
 

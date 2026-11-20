@@ -308,7 +308,12 @@ function askPassword(retry) {
 
 /* ───────────────────────── 이벤트 ───────────────────────── */
 
-els.fileInput.accept = ACCEPT;
+// 휴대폰의 파일 선택 화면은 .hwp 같은 확장자를 몰라서 필터를 걸면 한글 파일이 회색으로 막힌다.
+// 그래서 PC 에서만 형식 필터를 건다.
+const isMobileDevice =
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
+els.fileInput.accept = isMobileDevice ? '' : ACCEPT;
 els.fileInput.addEventListener('change', () => openFromFile(els.fileInput.files?.[0]));
 $('btn-open').addEventListener('click', pickFile);
 $('btn-open-big').addEventListener('click', pickFile);
@@ -491,8 +496,32 @@ if ('launchQueue' in window) {
   }
 })();
 
-// 오프라인 사용을 위한 서비스 워커 (웹 배포 시에만)
-if ('serviceWorker' in navigator && location.protocol === 'https:' && import.meta.env.PROD) {
+// 안드로이드 앱(Capacitor): "연결 프로그램 / 공유"로 넘어온 파일
+const isNativeApp = !!window.Capacitor?.isNativePlatform?.();
+if (isNativeApp) {
+  (async () => {
+    const { registerPlugin, Capacitor } = await import('@capacitor/core');
+    const DocIntent = registerPlugin('DocIntent');
+    DocIntent.addListener('open', async ({ path, name }) => {
+      try {
+        showStatus('여는 중…');
+        const res = await fetch(Capacitor.convertFileSrc(path));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await openFile(name, new Uint8Array(await res.arrayBuffer()));
+      } catch (err) {
+        console.error(err);
+        showError(err);
+      }
+    });
+    DocIntent.addListener('error', ({ message }) => {
+      console.error('DocIntent', message);
+      showError(userError('파일을 받지 못했어요', '다른 앱에서 파일을 넘겨받는 중에 문제가 생겼어요.'));
+    });
+  })();
+}
+
+// 오프라인 사용을 위한 서비스 워커 (웹 배포 시에만, 안드로이드 앱은 파일이 앱 안에 있어 불필요)
+if ('serviceWorker' in navigator && location.protocol === 'https:' && import.meta.env.PROD && !isNativeApp) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((e) => console.warn('SW', e));
   });
