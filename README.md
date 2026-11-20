@@ -33,11 +33,10 @@ npm run dist:win      # release\DocViewer-Setup-<버전>.exe 생성
 
 ## 모바일 (안드로이드 / 아이폰)
 
-같은 코드를 웹앱(PWA)으로 배포해서 쓴다. HTTPS 주소가 필요하다.
+**주소: https://kimjinhong01.github.io/doc-viewer/**
 
-```powershell
-npm run build         # dist\ 폴더를 GitHub Pages, Cloudflare Pages, Netlify 등에 올린다
-```
+같은 코드를 웹앱(PWA)으로 GitHub Pages 에 배포한다. `main` 브랜치에 올리면
+`.github/workflows/pages.yml` 이 자동으로 빌드해서 1~2분 뒤 위 주소에 반영된다.
 
 - 안드로이드 크롬: 주소 접속 → 메뉴 → **홈 화면에 추가(앱 설치)**.
   설치하면 카카오톡·파일 앱에서 **공유 → 문서 뷰어** 로 바로 열 수 있다.
