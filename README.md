@@ -1,0 +1,62 @@
+# 문서 뷰어
+
+광고 없는 문서 뷰어. 편집 기능 없이 **보기만** 한다. 파일은 기기 안에서만 열리고 어디에도 올라가지 않는다.
+
+| 형식 | 사용 엔진 | 비고 |
+|---|---|---|
+| 한글 HWP / HWPX | [@rhwp/core](https://github.com/edwardkim/rhwp) (Rust + WASM) | 표·그림·세로쓰기·암호 문서까지 |
+| PDF | pdf.js | 텍스트 선택·복사, 암호 PDF |
+| 워드 DOCX | docx-preview | 구형 .doc 는 미지원 |
+| 엑셀 XLSX / XLS / CSV | ExcelJS + SheetJS | 서식·병합·그림·여러 시트. CSV 는 CP949 자동 인식 |
+| 파워포인트 PPTX | pptx-preview | 구형 .ppt 는 미지원 |
+| 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG |
+| 텍스트 | 직접 구현 | UTF-8 / CP949 자동 인식, JSON 자동 정렬 |
+
+## 사용법
+
+- **열기**: `열기` 버튼, `Ctrl+O`, 또는 창에 파일을 끌어다 놓기
+- **확대/축소**: `+`/`−` 버튼, `Ctrl + 휠`, `Ctrl +`/`Ctrl -`, 모바일은 두 손가락
+- **화면에 맞춤**: 배율(%) 버튼 또는 `Ctrl 0` / 폭에 맞춤: `↔` 버튼
+- **쪽 이동**: 쪽 번호 입력 후 Enter, `←`/`→`, PageUp/PageDown
+
+## Windows 앱
+
+```powershell
+npm install
+npm run dist:win      # release\DocViewer-Setup-<버전>.exe 생성
+```
+
+- 설치 후 한글/PDF/오피스 파일을 오른쪽 클릭 → **연결 프로그램** → **문서 뷰어** 선택
+  (항상 이 앱으로 열기를 체크하면 더블클릭으로 바로 열린다).
+- 코드 서명을 하지 않아서 처음 설치할 때 "Windows의 PC 보호" 창이 뜰 수 있다 → `추가 정보` → `실행`.
+- 설치 없이 바로 실행: `npm run app`
+
+## 모바일 (안드로이드 / 아이폰)
+
+같은 코드를 웹앱(PWA)으로 배포해서 쓴다. HTTPS 주소가 필요하다.
+
+```powershell
+npm run build         # dist\ 폴더를 GitHub Pages, Cloudflare Pages, Netlify 등에 올린다
+```
+
+- 안드로이드 크롬: 주소 접속 → 메뉴 → **홈 화면에 추가(앱 설치)**.
+  설치하면 카카오톡·파일 앱에서 **공유 → 문서 뷰어** 로 바로 열 수 있다.
+- 아이폰 사파리: 공유 버튼 → **홈 화면에 추가**. 앱 안의 `열기`로 파일을 고른다.
+- 한 번 연 뒤에는 오프라인에서도 동작한다 (한글 엔진은 처음 한글 파일을 열 때 내려받아 보관).
+
+## 개발
+
+```powershell
+npm run dev           # http://localhost:5178
+```
+
+- `src/main.js` — 화면, 툴바, 확대/축소, 파일 받기 (드래그앤드롭 / Windows 연결 프로그램 / PWA 공유)
+- `src/detect.js` — 확장자 + 파일 내용으로 형식 판별, 텍스트 인코딩 판별
+- `src/core/paged.js` — 쪽 단위 문서(PDF·한글)의 지연 렌더링
+- `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다)
+- `electron/` — Windows 앱 (app:// 프로토콜, 파일 연결, 단일 창)
+- `src/sw.js` — 오프라인 캐시, 안드로이드 공유 받기
+- `test-samples/` — 테스트용 파일 (한글/PDF 샘플은 rhwp 저장소의 공개 샘플)
+
+자동 점검: `DOCVIEWER_SMOKE_OUT=결과.png` 환경 변수를 주고 Windows 앱을 실행하면
+파일을 연 화면을 PNG 로 저장하고 종료한다 (`결과.png.log` 에 콘솔 로그).

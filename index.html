@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f2430" />
+    <meta name="description" content="광고 없는 문서 뷰어 — 한글, PDF, 워드, 엑셀, 파워포인트, 이미지, 텍스트" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <title>문서 뷰어</title>
+  </head>
+  <body>
+    <header class="toolbar" id="toolbar">
+      <button class="tb-btn tb-open" id="btn-open" title="파일 열기 (Ctrl+O)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>열기</span>
+      </button>
+      <div class="file-title" id="file-title">
+        <span class="file-badge" id="file-badge" hidden></span>
+        <span class="file-name" id="file-name">문서 뷰어</span>
+      </div>
+
+      <div class="tb-group" id="pager" hidden>
+        <button class="tb-btn icon" id="btn-prev" title="이전 쪽 (PageUp)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <label class="page-box">
+          <input id="page-input" inputmode="numeric" autocomplete="off" aria-label="쪽 번호" />
+          <span class="page-total">/ <span id="page-total">1</span></span>
+        </label>
+        <button class="tb-btn icon" id="btn-next" title="다음 쪽 (PageDown)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="tb-group" id="zoom-ctrl" hidden>
+        <button class="tb-btn icon" id="btn-zoom-out" title="축소 (Ctrl -)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+        </button>
+        <button class="tb-btn zoom-label" id="btn-zoom-label" title="화면에 맞춤 (Ctrl 0)">100%</button>
+        <button class="tb-btn icon" id="btn-zoom-in" title="확대 (Ctrl +)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+        </button>
+        <button class="tb-btn icon hide-narrow" id="btn-fit-width" title="폭에 맞춤">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3"/></svg>
+        </button>
+      </div>
+
+      <button class="tb-btn icon hide-narrow" id="btn-fullscreen" title="전체 화면 (F11)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </header>
+
+    <main class="viewport" id="viewport" tabindex="-1">
+      <section class="welcome" id="welcome">
+        <div class="drop-card" id="drop-card">
+          <svg class="drop-icon" viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M14 6h14l10 10v24a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/>
+            <path d="M28 6v10h10"/>
+            <path d="M19 27h12M19 33h8"/>
+          </svg>
+          <h1><span class="when-mouse">파일을 끌어다 놓거나 열어 보세요</span><span class="when-touch">보고 싶은 파일을 열어 보세요</span></h1>
+          <p class="sub">파일은 이 기기 안에서만 열려요. 어디에도 올라가지 않고, 광고도 없어요.</p>
+          <button class="btn-primary" id="btn-open-big">파일 열기</button>
+          <ul class="formats">
+            <li><b class="fmt hwp">HWP</b>한글 · HWPX</li>
+            <li><b class="fmt pdf">PDF</b>PDF</li>
+            <li><b class="fmt doc">DOC</b>워드 DOCX</li>
+            <li><b class="fmt xls">XLS</b>엑셀 XLSX · XLS · CSV</li>
+            <li><b class="fmt ppt">PPT</b>파워포인트 PPTX</li>
+            <li><b class="fmt img">IMG</b>JPG · PNG · GIF · WEBP</li>
+            <li><b class="fmt txt">TXT</b>TXT · MD · JSON 등</li>
+          </ul>
+        </div>
+      </section>
+      <div class="doc-host" id="doc-host"></div>
+    </main>
+
+    <div class="status" id="status" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <span id="status-text">여는 중…</span>
+    </div>
+
+    <div class="drop-overlay" id="drop-overlay" hidden>
+      <div>여기에 놓으면 열려요</div>
+    </div>
+
+    <dialog class="dialog" id="password-dialog">
+      <form method="dialog">
+        <h2>암호가 걸린 문서예요</h2>
+        <p id="password-msg">문서를 열려면 암호를 입력하세요.</p>
+        <input type="password" id="password-input" autocomplete="off" />
+        <div class="dialog-actions">
+          <button value="cancel" class="btn-ghost">취소</button>
+          <button value="ok" class="btn-primary" id="password-ok">열기</button>
+        </div>
+      </form>
+    </dialog>
+
+    <input type="file" id="file-input" hidden />
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

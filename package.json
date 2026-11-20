@@ -1,0 +1,116 @@
+{
+  "name": "doc-viewer",
+  "productName": "문서 뷰어",
+  "private": true,
+  "version": "0.1.0",
+  "description": "광고 없는 문서 뷰어 (HWP/PDF/Office/이미지/텍스트)",
+  "author": "DocViewer",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "predev": "node scripts/copy-assets.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/copy-assets.mjs",
+    "build": "vite build",
+    "preview": "vite preview --port 5179 --strictPort",
+    "app": "vite build && electron .",
+    "dist:win": "vite build && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "@rhwp/core": "0.9.1",
+    "docx-preview": "0.4.1",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "exceljs": "4.4.0",
+    "jszip": "3.10.1",
+    "pdfjs-dist": "6.5.438",
+    "pptx-preview": "1.0.7",
+    "vite": "7.3.8",
+    "vite-plugin-pwa": "2.0.0",
+    "workbox-precaching": "7.4.1",
+    "workbox-routing": "7.4.1",
+    "workbox-strategies": "7.4.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "build": {
+    "appId": "app.docviewer.viewer",
+    "productName": "DocViewer",
+    "executableName": "DocViewer",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "문서 뷰어",
+      "uninstallDisplayName": "문서 뷰어",
+      "artifactName": "DocViewer-Setup-${version}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "hwp",
+          "hwpx",
+          "hwt"
+        ],
+        "name": "HWP.Document",
+        "description": "한글 문서",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": "pdf",
+        "name": "PDF.Document",
+        "description": "PDF 문서",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": [
+          "docx",
+          "docm"
+        ],
+        "name": "Word.Document",
+        "description": "워드 문서",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": [
+          "xlsx",
+          "xlsm",
+          "xls",
+          "csv"
+        ],
+        "name": "Excel.Sheet",
+        "description": "엑셀 문서",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": [
+          "pptx",
+          "ppsx"
+        ],
+        "name": "PowerPoint.Show",
+        "description": "파워포인트 문서",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      }
+    ]
+  }
+}
