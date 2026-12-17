@@ -17,6 +17,9 @@ export default async function openText({ container, bytes, ext }) {
     } catch {}
   }
 
+  // 웹 화면을 .doc 로 저장한 파일: 태그 대신 글만 보여준다.
+  if (/^(docx?|dot|rtf)$/.test(ext) && /<(html|body|table|p|div)\b/i.test(text.slice(0, 20000))) text = htmlToText(text) || text;
+
   let truncated = false;
   if (text.length > MAX_CHARS) {
     text = text.slice(0, MAX_CHARS);
@@ -47,4 +50,16 @@ export default async function openText({ container, bytes, ext }) {
     goToPage() {},
     destroy() {},
   };
+}
+
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const el of doc.querySelectorAll('script, style, title, xml')) el.remove();
+  for (const el of doc.querySelectorAll('td, th')) el.append('\t');
+  for (const el of doc.querySelectorAll('br, p, div, tr, li, h1, h2, h3, h4, h5, h6')) el.after('\u0001');
+  return doc.body.textContent
+    .replace(/[ \r\n\u00a0]+/g, ' ')
+    .replace(/ *\u0001 */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

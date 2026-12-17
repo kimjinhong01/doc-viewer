@@ -463,7 +463,7 @@ body {
 /* DOCX (docx-preview) */
 /* 글꼴 지정이 없는 글자는 휴대폰 시스템 글꼴 대신 앱에 든 글꼴로 */
 .docx-box,
-.pptx-box { font-family: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+.doc-pptx .paged { font-family: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
 .docx-box .docx-wrapper {
   background: transparent !important;
   padding: 16px 12px 28px !important;
@@ -473,24 +473,36 @@ body {
   margin-bottom: 14px !important;
 }
 
-/* PPTX (pptx-preview) */
-.pptx-box { padding: 16px 12px 28px; }
-.pptx-box .pptx-preview-wrapper {
-  background: transparent !important;
-  height: auto !important;
-  overflow: visible !important;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+/* 오피스 엔진이 그린 쪽 위의 글자 선택층 */
+.page > .office-text { position: absolute; inset: 0; overflow: hidden; }
+.media-stage { display: grid; place-items: center; min-height: 100%; padding: 16px; box-sizing: border-box; }
+.media-stage video { max-width: 100%; max-height: calc(100vh - 110px); background: #000; }
+.media-stage audio { width: min(560px, 100%); }
+.page > canvas { width: 100%; height: 100%; display: block; }
+.missing-picture {
+  position: absolute; display: grid; place-items: center; text-align: center;
+  border: 1px dashed #b9bfca; background: #f4f5f7; color: #6b7280; font: 13px/1.4 "Malgun Gothic", "Noto Sans KR", sans-serif;
 }
-.pptx-box .pptx-preview-slide-wrapper {
-  box-shadow: var(--page-shadow);
-  background: #fff;
-  overflow: hidden;
-  flex: none;
+/* 엑셀: 뷰어가 자기 안에서 스크롤하므로 화면을 꽉 채운다 */
+.doc.workbook { position: absolute; inset: 0; }
+.workbook-host { position: absolute; inset: 0; background: #fff; color: #1f2430; }
+
+/* PPTX (pptx-renderer): 슬라이드는 원래 크기로 그리고 배율만 바꾼다 */
+.slide-page {
+  position: absolute;
+  left: 0; top: 0;
+  transform: scale(var(--slide-zoom, 1));
+  transform-origin: 0 0;
 }
-.pptx-box .pptx-preview-wrapper-pagination,
-.pptx-box .pptx-preview-wrapper-next { display: none !important; }
+.page-error, .slide-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #6b7280;
+  font-size: 15px;
+}
 
 /* 이미지 */
 .doc-image { display: flex; }
@@ -541,6 +553,7 @@ body {
 
 /* 엑셀 */
 .sheet-doc {
+  background: #fff; /* 옆 칸으로 넘친 글자가 표 밖에서도 보이게 */
   --xl-font: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Calibri, sans-serif;
   --xl-serif: "바탕", "Batang", "AppleMyungjo", "Nanum Myeongjo", serif;
 }
@@ -650,3 +663,5 @@ body {
 @media (max-width: 420px) {
   #btn-zoom-out, #btn-zoom-in { display: none; }
 }
+
+.iwork-note { margin: 0; padding: 10px 14px; text-align: center; color: var(--muted); font-size: 13px; }

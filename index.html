@@ -65,11 +65,12 @@
           <ul class="formats">
             <li><b class="fmt hwp">HWP</b>한글 · HWPX</li>
             <li><b class="fmt pdf">PDF</b>PDF</li>
-            <li><b class="fmt doc">DOC</b>워드 DOCX</li>
-            <li><b class="fmt xls">XLS</b>엑셀 XLSX · XLS · CSV</li>
-            <li><b class="fmt ppt">PPT</b>파워포인트 PPTX</li>
-            <li><b class="fmt img">IMG</b>JPG · PNG · GIF · WEBP</li>
+            <li><b class="fmt doc">DOC</b>워드 DOCX · DOC · RTF · ODT</li>
+            <li><b class="fmt xls">XLS</b>엑셀 XLSX · XLS · CSV · ODS</li>
+            <li><b class="fmt ppt">PPT</b>파워포인트 PPTX · PPT · ODP</li>
+            <li><b class="fmt img">IMG</b>JPG · PNG · HEIC · TIFF · PSD 등</li>
             <li><b class="fmt txt">TXT</b>TXT · MD · JSON 등</li>
+            <li><b class="fmt img">AV</b>동영상 · 소리</li>
           </ul>
         </div>
       </section>
@@ -102,7 +103,7 @@
         <p id="password-msg">문서를 열려면 암호를 입력하세요.</p>
         <input type="password" id="password-input" autocomplete="off" />
         <div class="dialog-actions">
-          <button value="cancel" class="btn-ghost">취소</button>
+          <button type="button" class="btn-ghost" id="password-cancel">취소</button>
           <button value="ok" class="btn-primary" id="password-ok">열기</button>
         </div>
       </form>

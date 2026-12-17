@@ -9,13 +9,31 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
-// 큰 파일(한글 엔진 WASM, PDF 글꼴/CMap, 문서용 대체 글꼴)은 처음 쓸 때 받아서 보관한다.
+// 큰 파일(형식별 엔진, PDF 글꼴/CMap, 문서용 대체 글꼴)은 처음 쓸 때 받아서 보관한다.
+// 파일 이름에 내용 해시가 들어 있어서 한 번 받은 것은 바뀌지 않는다.
+const LARGE = 'doc-viewer-large';
 registerRoute(
   ({ url, request }) =>
     request.method === 'GET' &&
     url.origin === self.location.origin &&
-    (url.pathname.endsWith('.wasm') || url.pathname.includes('/pdfjs/') || url.pathname.includes('/fonts/files/')),
-  new CacheFirst({ cacheName: 'doc-viewer-large' }),
+    (/\/assets\/|\/pdfjs\/|\/fonts\/files\//.test(url.pathname) || url.pathname.endsWith('.wasm')),
+  new CacheFirst({ cacheName: LARGE, plugins: [{ cacheWillUpdate: async ({ response }) => (response.status === 200 ? response : null) }] }),
+);
+
+// 새 버전이 되면 지난 버전의 엔진(수십 MB)을 지운다. 이름이 같고 해시만 다른 것 중 마지막 것만 남긴다.
+self.addEventListener('activate', (event) =>
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(LARGE);
+      const latest = new Map();
+      for (const req of await cache.keys()) {
+        const m = /\/assets\/(.+)-[\w-]{8}\.wasm$/.exec(new URL(req.url).pathname);
+        if (!m) continue;
+        if (latest.has(m[1])) await cache.delete(latest.get(m[1]));
+        latest.set(m[1], req);
+      }
+    })(),
+  ),
 );
 
 // share_target: 다른 앱에서 공유한 파일을 캐시에 잠깐 넣고 앱으로 넘긴다.

@@ -4,16 +4,22 @@
 
 | 형식 | 사용 엔진 | 비고 |
 |---|---|---|
-| 한글 HWP / HWPX | [@rhwp/core](https://github.com/edwardkim/rhwp) (Rust + WASM) | 표·그림·세로쓰기·암호 문서까지 |
+| 한글 HWP / HWPX | [@rhwp/core](https://github.com/edwardkim/rhwp) (Rust + WASM) | 표·그림·글맵시·누름틀·암호 문서까지. 엔진이 틀리는 부분은 `src/core/hwp-fixups.js` 가 열기 전에 손질 |
 | PDF | pdf.js | 텍스트 선택·복사, 암호 PDF |
-| 워드 DOCX | docx-preview | 구형 .doc 는 미지원 |
-| 엑셀 XLSX / XLS / CSV | ExcelJS + SheetJS | 서식·병합·그림·여러 시트. CSV 는 CP949 자동 인식 |
-| 파워포인트 PPTX | pptx-preview | 구형 .ppt 는 미지원 |
-| 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG |
+| 워드 DOCX / DOC / ODT | [@silurus/ooxml](https://github.com/yukiyokotani/office-open-xml-viewer) (Rust + WASM) | 워드처럼 쪽 나눔. 암호 문서. 예비 엔진 docx-preview |
+| 워드 RTF | 직접 만든 변환기(`src/core/rtf-to-docx.js`) + 위 엔진 | 표·그림·글상자·머리말·각주 |
+| 엑셀 XLSX / XLS / ODS | @silurus/ooxml | 차트·조건부 서식·그림·암호. 예비 엔진 ExcelJS |
+| 엑셀 XLSB / CSV / TSV | SheetJS 로 바꿔서 같은 엔진 | XLSB 는 값·숫자 서식만(색·테두리 없음). CSV 는 CP949 자동 인식 |
+| 파워포인트 PPTX / PPT / ODP | @silurus/ooxml | 표·차트·스마트아트·암호. 예비 엔진 [@aiden0z/pptx-renderer](https://github.com/aiden0z/pptx-renderer) |
+| 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG·AVIF |
+| HEIC / TIFF / PSD | @discourse/heic(libheif) / utif2 / ag-psd | 여러 쪽 TIFF, PSD 는 합쳐진 그림 |
+| 동영상·소리 | 브라우저 기본 | 기기가 지원하는 코덱만 |
+| 애플 Pages / Numbers / Keynote | 파일 안의 미리보기 | 본문 형식이 공개돼 있지 않아 첫 쪽만 |
 | 텍스트 | 직접 구현 | UTF-8 / CP949 자동 인식, JSON 자동 정렬 |
 
 문서에 쓰인 글꼴(함초롬바탕, 맑은 고딕 등)이 기기에 없으면 앱에 들어 있는 무료 글꼴로 대신 보여 준다.
 명조 계열은 **나눔명조**, 고딕 계열은 **Noto Sans KR** (둘 다 SIL OFL, `public/fonts/LICENSE-*.txt`).
+윈도우에서는 브라우저가 이름으로 못 찾는 설치 글꼴(HY헤드라인M, HY신명조 등)도 찾아서 연결한다 (`src/core/local-fonts.js`).
 휴대폰에는 명조 계열 한글 글꼴이 없어서, 이게 없으면 모든 문서가 휴대폰 기본 글꼴로 바뀌어 보인다.
 
 ## 사용법
@@ -63,7 +69,7 @@ npm run apk           # release\DocViewer-<버전>.apk 생성
 - 안드로이드 크롬: 주소 접속 → 메뉴 → **홈 화면에 추가(앱 설치)**.
   설치하면 카카오톡·파일 앱에서 **공유 → 문서 뷰어** 로 바로 열 수 있다.
 - 아이폰 사파리: 공유 버튼 → **홈 화면에 추가**. 앱 안의 `열기`로 파일을 고른다.
-- 한 번 연 뒤에는 오프라인에서도 동작한다 (한글 엔진은 처음 한글 파일을 열 때 내려받아 보관).
+- 한 번 연 뒤에는 오프라인에서도 동작한다 (한글·오피스 엔진은 그 형식을 처음 열 때 내려받아 보관).
 
 ## 개발
 
@@ -75,10 +81,21 @@ npm run dev           # http://localhost:5178
 - `src/detect.js` — 확장자 + 파일 내용으로 형식 판별, 텍스트 인코딩 판별
 - `src/core/paged.js` — 쪽 단위 문서(PDF·한글)의 지연 렌더링
 - `src/core/fonts.js` — 문서 글꼴 목록 뒤에 대체 한글 글꼴 붙이기 (`public/fonts` 는 `scripts/copy-assets.mjs` 가 만든다)
-- `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다)
-- `electron/` — Windows 앱 (app:// 프로토콜, 파일 연결, 단일 창)
+- `src/core/office-fonts.js` — 오피스 엔진에 넘기는 대체 글꼴 표
+- `src/core/metafile.js` — 브라우저가 못 그리는 WMF/EMF 그림을 PNG 로
+- `vite.config.js` 의 `ENGINE_FIXES` — 오피스 엔진이 꼬리말을 본문 위에 그리는 문제를 빌드할 때 고친다. 엔진을 올렸을 때 안 맞으면 빌드가 멈춘다
+- `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다). 한 엔진이 실패하면 `main.js` 의 `engines` 순서대로 다음 엔진이 연다
+- `electron/` — Windows 앱 (앱 안에서만 통하는 주소 `https://doc-viewer.invalid`, 실제 인터넷 요청은 차단, 파일 연결, 단일 창)
 - `src/sw.js` — 오프라인 캐시, 안드로이드 공유 받기
 - `test-samples/` — 테스트용 파일 (한글/PDF 샘플은 rhwp 저장소의 공개 샘플)
 
 자동 점검: `DOCVIEWER_SMOKE_OUT=결과.png` 환경 변수를 주고 Windows 앱을 실행하면
 파일을 연 화면을 PNG 로 저장하고 종료한다 (`결과.png.log` 에 콘솔 로그).
+**엔진이나 Electron 쪽을 바꾸면 개발 화면만 보지 말고 이 점검을 꼭 돌릴 것** (주소·보안 정책이 달라서 배포본에서만 깨지는 일이 있다).
+
+## 라이선스
+
+들어 있는 라이브러리는 대부분 MIT / Apache-2.0 / ISC, 글꼴은 SIL OFL 이다. 조건이 다른 것은 두 가지다.
+
+- `@discourse/heic` 안의 libheif / libde265 — LGPL-3.0 (HEIC 사진용, 따로 불러오는 WASM 파일)
+- `@aiden0z/pptx-renderer` 안의 mtx-decompressor — MPL-2.0 (파워포인트 예비 엔진)

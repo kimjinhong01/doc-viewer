@@ -1,3 +1,4 @@
+import { connectKnownFonts } from './core/local-fonts.js';
 import './styles.css';
 import { ACCEPT, BADGE, detectFormat, extOf } from './detect.js';
 
@@ -26,14 +27,24 @@ const els = {
   pwMsg: $('password-msg'),
 };
 
-const loaders = {
-  pdf: () => import('./viewers/pdf.js'),
-  hwp: () => import('./viewers/hwp.js'),
-  docx: () => import('./viewers/docx.js'),
-  sheet: () => import('./viewers/sheet.js'),
-  pptx: () => import('./viewers/pptx.js'),
-  image: () => import('./viewers/image.js'),
-  text: () => import('./viewers/text.js'),
+// 형식별 엔진. 앞의 것이 열지 못하면 다음 엔진으로 다시 시도한다.
+const lazy = (load, name = 'default') => async (o) => (await load())[name](o);
+const office = () => import('./viewers/office.js');
+const engines = {
+  pdf: [lazy(() => import('./viewers/pdf.js'))],
+  hwp: [lazy(() => import('./viewers/hwp.js'))],
+  docx: [lazy(office, 'openWord'), lazy(() => import('./viewers/docx.js'))],
+  word: [lazy(office, 'openWord')],
+  rtf: [lazy(office, 'openRtf')],
+  sheet: [lazy(office, 'openWorkbook'), lazy(() => import('./viewers/sheet.js'))],
+  table: [lazy(office, 'openTable'), lazy(() => import('./viewers/sheet.js'))],
+  pptx: [lazy(office, 'openSlides'), lazy(() => import('./viewers/pptx.js'))],
+  slides: [lazy(office, 'openSlides')],
+  image: [lazy(() => import('./viewers/image.js'))],
+  raster: [lazy(() => import('./viewers/raster.js'))],
+  media: [lazy(() => import('./viewers/media.js'))],
+  iwork: [lazy(() => import('./viewers/iwork.js'))],
+  text: [lazy(() => import('./viewers/text.js'))],
 };
 
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
@@ -59,42 +70,53 @@ async function openFile(name, bytes) {
   showStatus('여는 중…');
 
   try {
+    if (!bytes.length) throw userError('빈 파일이에요', '내용이 하나도 없는 파일(0바이트)이에요. 다운로드가 덜 됐을 수 있으니 다시 받아 보세요.');
     const format = detectFormat(name, bytes);
-    if (format === 'legacy') {
-      throw userError(
-        '구형 오피스 형식이에요',
-        `.${extOf(name)} (97-2003) 파일은 지원하지 않아요. 원본 프로그램에서 .docx / .pptx 로 저장하면 열 수 있어요.`,
-      );
-    }
     if (!format) {
       throw userError('열 수 없는 파일이에요', '지원하지 않는 형식이거나 파일이 손상됐어요.');
     }
     setTitle(name, format);
 
-    const mod = await loaders[format]();
-    if (seq !== state.openSeq) return;
-
-    const container = document.createElement('div');
-    container.className = `doc doc-${format}`;
-    els.host.append(container);
     els.welcome.hidden = true;
-
-    const viewer = await mod.default({
-      container,
-      scroller: els.viewport,
-      bytes,
-      name,
-      ext: extOf(name),
-      onPageChange: (i) => seq === state.openSeq && updatePage(i),
-      onLayoutChange: () => seq === state.openSeq && applyZoom(),
-      askPassword,
-      setStatus: (msg) => seq === state.openSeq && showStatus(msg),
-    });
-    if (seq !== state.openSeq) {
-      viewer?.destroy?.();
-      container.remove();
-      return;
+    await connectKnownFonts();
+    let viewer = null;
+    let firstError = null;
+    for (const open of engines[format]) {
+      const container = document.createElement('div');
+      container.className = `doc doc-${format}`;
+      els.host.append(container);
+      try {
+        viewer = await open({
+          container,
+          scroller: els.viewport,
+          bytes,
+          name,
+          ext: extOf(name),
+          onPageChange: (i) => seq === state.openSeq && updatePage(i),
+          onLayoutChange: () => seq === state.openSeq && applyZoom(),
+          onZoomChange: (z) => seq === state.openSeq && zoomChangedInside(z),
+          askPassword,
+          setStatus: (msg) => seq === state.openSeq && showStatus(msg),
+        });
+        if (seq === state.openSeq && isBlank(viewer, container)) throw new Error('nothing rendered');
+      } catch (err) {
+        viewer?.destroy?.();
+        viewer = null;
+        container.remove();
+        if (seq !== state.openSeq) return;
+        if (err?.cancelled) throw err;
+        console.warn('engine failed', err);
+        if (!firstError || (err?.userFacing && !firstError.userFacing)) firstError = err;
+        continue;
+      }
+      if (seq !== state.openSeq) {
+        viewer?.destroy?.();
+        container.remove();
+        return;
+      }
+      break;
     }
+    if (!viewer) throw firstError;
 
     state.viewer = viewer;
     state.zoomMode = 'auto';
@@ -115,6 +137,12 @@ async function openFile(name, bytes) {
     }
     showError(err);
   }
+}
+
+// 엔진이 오류 없이 끝났는데 아무것도 그리지 않은 경우를 잡는다. (빈 화면 대신 안내를 띄우려고)
+function isBlank(viewer, container) {
+  if (viewer.pageCount > 0) return false;
+  return !container.querySelector('canvas, svg, img, table, video, audio, iframe, pre, textarea, .sheet-empty') && !container.textContent.trim();
 }
 
 function userError(title, detail) {
@@ -274,6 +302,13 @@ function applyZoom(newZoom, anchor) {
   }
 }
 
+// 엑셀 뷰어 안에서 Ctrl+휠 등으로 배율이 바뀐 경우
+function zoomChangedInside(z) {
+  state.zoomMode = 'manual';
+  state.zoom = z;
+  els.zoomLabel.textContent = `${Math.round(z * 100)}%`;
+}
+
 function stepZoom(dir) {
   const cur = state.zoom || 1;
   let next;
@@ -290,11 +325,15 @@ function setZoomMode(mode) {
 
 /* ───────────────────────── 암호 입력 ───────────────────────── */
 
+// 취소를 submit 버튼으로 두면 Enter 가 "취소"로 처리되므로 따로 닫는다.
+$('password-cancel').onclick = () => els.pwDialog.close('');
+
 function askPassword(retry) {
   return new Promise((resolve) => {
     els.pwMsg.textContent = retry ? '암호가 맞지 않아요. 다시 입력하세요.' : '문서를 열려면 암호를 입력하세요.';
     els.pwInput.value = '';
     hideStatus();
+    els.pwDialog.returnValue = ''; // 지난번 값이 남아 있으면 Esc 를 눌러도 확인으로 처리된다
     els.pwDialog.showModal();
     els.pwInput.focus();
     els.pwDialog.addEventListener(
@@ -530,8 +569,8 @@ if (isNativeApp) {
   })();
 }
 
-// 오프라인 사용을 위한 서비스 워커 (웹 배포 시에만, 안드로이드 앱은 파일이 앱 안에 있어 불필요)
-if ('serviceWorker' in navigator && location.protocol === 'https:' && import.meta.env.PROD && !isNativeApp) {
+// 오프라인 사용을 위한 서비스 워커 (웹 배포 시에만, 설치형 앱은 파일이 앱 안에 있어 불필요)
+if ('serviceWorker' in navigator && location.protocol === 'https:' && import.meta.env.PROD && !isNativeApp && !window.desktop) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((e) => console.warn('SW', e));
   });

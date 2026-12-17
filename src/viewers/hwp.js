@@ -1,6 +1,7 @@
 import init, { HwpDocument } from '@rhwp/core';
 import wasmUrl from '@rhwp/core/rhwp_bg.wasm?url';
 import { PagedView } from '../core/paged.js';
+import { fixHwp, paintTextArt } from '../core/hwp-fixups.js';
 
 // rhwp 는 줄바꿈 계산에 브라우저 글꼴 폭이 필요하다 (WASM 초기화 전에 등록).
 let measureCtx = null;
@@ -82,12 +83,23 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
   await new Promise((r) => setTimeout(r, 30));
 
   let doc;
+  let arts = [];
   try {
-    doc = await load(bytes, askPassword);
+    const fixed = await fixHwp(bytes);
+    try {
+      doc = await load(fixed.bytes, askPassword);
+      arts = fixed.arts;
+    } catch (err) {
+      // 손질한 파일을 엔진이 못 읽으면 원본으로 다시 연다
+      if (err?.cancelled || fixed.bytes === bytes) throw err;
+      console.warn('hwp fixups', err);
+      doc = await load(bytes, askPassword);
+    }
   } catch (err) {
     if (err?.cancelled) throw err;
-    const msg = String(err?.message ?? err);
-    throw Object.assign(new Error(`한글 문서를 해석하지 못했어요. (${msg.slice(0, 120)})`), {
+    console.warn('hwp', err);
+    const unsupported = /UNSUPPORTED|지원하지 않는/.test(String(err?.message ?? err));
+    throw Object.assign(new Error(unsupported ? '한글 문서가 아니거나, 아직 지원하지 않는 옛 형식이에요.' : '파일이 손상됐거나 읽을 수 없는 구성이에요.'), {
       userFacing: true,
       title: '한글 문서를 열지 못했어요',
     });
@@ -103,13 +115,16 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
     onPageChange,
     rerenderOnZoom: false, // SVG 라서 확대해도 선명하다
     async renderPage(i, el) {
-      const svg = sanitizeSvg(doc.renderPageSvg(i));
+      const text = doc.renderPageSvg(i);
+      const svg = sanitizeSvg(text);
       if (!svg) throw new Error('svg render failed');
       if (!svg.getAttribute('viewBox')) {
         const w = parseFloat(svg.getAttribute('width')) || sizes[i].w;
         const h = parseFloat(svg.getAttribute('height')) || sizes[i].h;
         svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       }
+      await paintTextArt(svg, arts);
+      if (/data:image\/(x-)?[we]mf/.test(text)) await import('../core/metafile.js').then((m) => m.replaceMetafiles(svg)).catch((err) => console.warn('metafile', err));
       svg.removeAttribute('width');
       svg.removeAttribute('height');
       const wrap = document.createElement('div');

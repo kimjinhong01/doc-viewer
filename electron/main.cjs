@@ -1,5 +1,6 @@
 // Windows 데스크톱 앱 (Electron)
-// - Vite 로 빌드한 dist/ 를 app:// 로 불러온다 (fetch/WASM/Worker 가 일반 웹처럼 동작).
+// - Vite 로 빌드한 dist/ 를 앱 안에서만 통하는 https 주소로 불러온다 (fetch/WASM/Worker 가 일반 웹처럼 동작).
+//   실제 인터넷 연결은 하지 않는다. 이 주소 말고 다른 https 요청은 모두 막는다.
 // - "연결 프로그램"/더블클릭으로 넘어온 파일을 화면(renderer)으로 전달한다.
 const { app, BrowserWindow, Menu, ipcMain, protocol, shell } = require('electron');
 const path = require('node:path');
@@ -26,12 +27,8 @@ const MIME = {
   '.icc': 'application/octet-stream',
 };
 
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'app',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-  },
-]);
+// 문서 엔진들이 http(s) 주소만 받아서 전용 주소(app://) 대신 쓴다. .invalid 는 실제로 존재할 수 없는 도메인이다.
+const ORIGIN = 'https://doc-viewer.invalid';
 
 let win = null;
 let rendererReady = false;
@@ -88,11 +85,11 @@ function createWindow() {
 
   // 문서 안의 링크는 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
+    if (/^(https?:|mailto:)/i.test(url) && !url.startsWith(ORIGIN)) shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith('app://')) return;
+    if (url.startsWith(`${ORIGIN}/`)) return;
     e.preventDefault();
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
   });
@@ -102,7 +99,7 @@ function createWindow() {
     rendererReady = false;
   });
 
-  win.loadURL('app://viewer/index.html').catch(() => {});
+  win.loadURL(`${ORIGIN}/index.html`).catch(() => {});
 
   // 자동 점검용: DOCVIEWER_SMOKE_OUT=결과.png 로 실행하면 화면을 저장하고 종료한다.
   const smokeOut = process.env.DOCVIEWER_SMOKE_OUT;
@@ -137,8 +134,10 @@ if (!gotLock) {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
 
-    protocol.handle('app', async (request) => {
-      const { pathname } = new URL(request.url);
+    protocol.handle('http', () => new Response('Forbidden', { status: 403 }));
+    protocol.handle('https', async (request) => {
+      const { origin, pathname } = new URL(request.url);
+      if (origin !== ORIGIN) return new Response('Forbidden', { status: 403 });
       let rel = decodeURIComponent(pathname);
       if (rel === '/' || rel === '') rel = '/index.html';
       const file = path.normalize(path.join(DIST, rel));

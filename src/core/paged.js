@@ -159,7 +159,14 @@ export class PagedView {
       p.renderedZoom = zoom;
       p.el.classList.remove('loading');
     } catch (err) {
-      if (!this.destroyed) console.warn(`page ${i + 1} render failed`, err);
+      if (!this.destroyed) {
+        console.warn(`page ${i + 1} render failed`, err);
+        const note = document.createElement('p');
+        note.className = 'page-error';
+        note.textContent = '이 쪽은 표시하지 못했어요.';
+        p.el.replaceChildren(note);
+        p.el.classList.remove('loading');
+      }
       p.renderedZoom = zoom; // 실패한 쪽을 무한 반복하지 않도록
     } finally {
       p.busy = false;

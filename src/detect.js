@@ -2,29 +2,42 @@
 
 const EXT_MAP = {
   hwp: 'hwp', hwpx: 'hwp', hwt: 'hwp', hwtx: 'hwp', hml: 'hwp',
-  pdf: 'pdf',
+  pdf: 'pdf', ai: 'pdf',
   docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx',
-  xlsx: 'sheet', xlsm: 'sheet', xltx: 'sheet', xltm: 'sheet', xlsb: 'sheet', xls: 'sheet',
-  ods: 'sheet', csv: 'sheet', tsv: 'sheet',
-  pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx',
+  doc: 'word', dot: 'word', odt: 'word', ott: 'word', rtf: 'rtf',
+  xlsx: 'sheet', xlsm: 'sheet', xltx: 'sheet', xltm: 'sheet', xls: 'sheet', xlt: 'sheet', ods: 'sheet', ots: 'sheet',
+  cell: 'sheet', show: 'pptx', // 한셀·한쇼 (OOXML 로 저장된 파일)
+  xlsb: 'table', csv: 'table', tsv: 'table',
+  pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx',
+  ppt: 'slides', pps: 'slides', pot: 'slides', odp: 'slides', otp: 'slides',
   jpg: 'image', jpeg: 'image', jfif: 'image', png: 'image', apng: 'image', gif: 'image',
   webp: 'image', bmp: 'image', svg: 'image', avif: 'image', ico: 'image',
+  heic: 'raster', heif: 'raster', tif: 'raster', tiff: 'raster', psd: 'raster', psb: 'raster',
+  mp4: 'media', m4v: 'media', mov: 'media', webm: 'media', mkv: 'media', mp3: 'media', m4a: 'media', aac: 'media',
+  wav: 'media', ogg: 'media', oga: 'media', opus: 'media', flac: 'media', weba: 'media',
+  pages: 'iwork', numbers: 'iwork', key: 'iwork',
   txt: 'text', text: 'text', md: 'text', markdown: 'text', log: 'text', json: 'text',
   xml: 'text', yaml: 'text', yml: 'text', ini: 'text', cfg: 'text', conf: 'text', toml: 'text',
   csv_txt: 'text', srt: 'text', smi: 'text', vtt: 'text', sql: 'text', html: 'text', htm: 'text',
   css: 'text', js: 'text', mjs: 'text', ts: 'text', jsx: 'text', tsx: 'text', py: 'text',
   java: 'text', kt: 'text', c: 'text', h: 'text', cpp: 'text', hpp: 'text', cs: 'text',
   go: 'text', rs: 'text', rb: 'text', php: 'text', sh: 'text', bat: 'text', cmd: 'text', ps1: 'text',
-  doc: 'legacy', ppt: 'legacy', pps: 'legacy',
 };
 
 export const BADGE = {
   hwp: ['HWP', 'hwp'],
   pdf: ['PDF', 'pdf'],
   docx: ['DOC', 'doc'],
+  word: ['DOC', 'doc'],
+  rtf: ['DOC', 'doc'],
   sheet: ['XLS', 'xls'],
+  table: ['XLS', 'xls'],
   pptx: ['PPT', 'ppt'],
+  slides: ['PPT', 'ppt'],
   image: ['IMG', 'img'],
+  raster: ['IMG', 'img'],
+  media: ['AV', 'img'],
+  iwork: ['MAC', 'doc'],
   text: ['TXT', 'txt'],
 };
 
@@ -83,27 +96,91 @@ function zipEntryNames(bytes) {
   return names;
 }
 
-function sniff(bytes) {
+// OLE 복합 문서의 최상위 스트림 이름을 읽는다.
+// 문서 안에 끼워 넣은 엑셀 표 같은 하위 개체의 이름과 섞이면 형식을 잘못 판단하므로,
+// 전체 바이트에서 글자를 찾지 않고 디렉터리의 루트 바로 아래만 본다.
+function oleRootNames(bytes) {
+  const names = new Set();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const END = 0xfffffffa; // 이 값 이상은 특수 표시
+  try {
+    const size = 1 << view.getUint16(30, true);
+    const at = (sector) => (sector + 1) * size;
+    const fatSectors = [];
+    for (let i = 0; i < 109; i++) {
+      const s = view.getUint32(76 + i * 4, true);
+      if (s < END) fatSectors.push(s);
+    }
+    let difat = view.getUint32(68, true);
+    for (let n = 0; difat < END && n < 4096; n++) {
+      for (let i = 0; i < size / 4 - 1; i++) {
+        const s = view.getUint32(at(difat) + i * 4, true);
+        if (s < END) fatSectors.push(s);
+      }
+      difat = view.getUint32(at(difat) + size - 4, true);
+    }
+    const next = (s) => view.getUint32(at(fatSectors[Math.floor(s / (size / 4))]) + (s % (size / 4)) * 4, true);
+    const entries = [];
+    for (let s = view.getUint32(48, true), n = 0; s < END && n < 65536; s = next(s), n++) {
+      for (let p = at(s); p < at(s) + size; p += 128) entries.push(p);
+    }
+    const dec = new TextDecoder('utf-16le');
+    const stack = [view.getUint32(entries[0] + 76, true)];
+    const seen = new Set();
+    while (stack.length) {
+      const id = stack.pop();
+      if (id >= entries.length || seen.has(id)) continue;
+      seen.add(id);
+      const p = entries[id];
+      const len = Math.max(0, Math.min(64, view.getUint16(p + 64, true)) - 2);
+      names.add(dec.decode(bytes.subarray(p, p + len)));
+      stack.push(view.getUint32(p + 68, true), view.getUint32(p + 72, true)); // 형제 항목만 따라간다
+    }
+  } catch {
+    // 목차가 깨진 파일: 읽은 데까지만 쓴다
+  }
+  return names;
+}
+
+function sniff(bytes, byExt) {
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return 'pdf'; // %PDF
   // ZIP 기반: docx/xlsx/pptx/hwpx/ods
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
     if (contains(bytes, 'hwp+zip', { to: 200 })) return 'hwp';
     if (contains(bytes, 'opendocument.spreadsheet', { to: 200 })) return 'sheet';
+    if (contains(bytes, 'opendocument.text', { to: 200 })) return 'word';
+    if (contains(bytes, 'opendocument.presentation', { to: 200 })) return 'slides';
     const names = zipEntryNames(bytes);
     const has = (prefix) => names.some((n) => n.startsWith(prefix));
     if (has('Contents/') && (has('Contents/section') || has('Contents/content.hpf'))) return 'hwp';
     if (has('word/')) return 'docx';
-    if (has('xl/')) return 'sheet';
+    if (has('xl/')) return names.includes('xl/workbook.bin') ? 'table' : 'sheet';
     if (has('ppt/')) return 'pptx';
+    if (has('Index/') || names.includes('Index.zip')) return 'iwork';
     return null;
   }
   // OLE 복합 문서: hwp / xls / doc / ppt
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+    const names = oleRootNames(bytes);
+    if (names.has('FileHeader') && (names.has('BodyText') || names.has('DocInfo'))) return 'hwp';
+    if (names.has('WordDocument')) return 'word';
+    if (names.has('PowerPoint Document')) return 'slides';
+    if (names.has('Workbook') || names.has('Book')) return 'sheet';
+    if (names.has('EncryptedPackage')) {
+      // 암호 걸린 docx/xlsx/pptx: 속을 볼 수 없으니 확장자를 따른다. (pptx 는 암호를 풀 수 있는 엔진으로)
+      return byExt === 'pptx' ? 'slides' : byExt;
+    }
     if (contains(bytes, 'HWP Document File')) return 'hwp';
-    if (contains(bytes, 'Workbook', { utf16: true }) || contains(bytes, 'Book', { utf16: true })) return 'sheet';
-    if (contains(bytes, 'WordDocument', { utf16: true })) return 'legacy';
-    if (contains(bytes, 'PowerPoint Document', { utf16: true })) return 'legacy';
     return null;
+  }
+  if (startsWith(bytes, [0x7b, 0x5c, 0x72, 0x74, 0x66])) return 'rtf'; // {\\rtf
+  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) return 'raster'; // TIFF
+  if (startsWith(bytes, [0x38, 0x42, 0x50, 0x53])) return 'raster'; // PSD
+  if (contains(bytes, 'ftyp', { to: 12 })) {
+    const brand = String.fromCharCode(...bytes.subarray(8, 12));
+    if (/^(hei|hev|mif1|msf1)/.test(brand)) return contains(bytes, 'avif', { to: 64 }) ? 'image' : 'raster';
+    if (/^avi[fs]/.test(brand)) return 'image';
+    return 'media';
   }
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image';
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) return 'image';
@@ -113,13 +190,17 @@ function sniff(bytes) {
   return null;
 }
 
+const TEXT_IN_DISGUISE = new Set(['word', 'docx', 'rtf', 'slides', 'pptx']);
+
 export function detectFormat(name, bytes) {
   const ext = extOf(name);
   const byExt = EXT_MAP[ext] || null;
-  const byMagic = sniff(bytes);
+  const byMagic = sniff(bytes, byExt);
   // 확장자와 내용이 다르면 내용을 믿는다 (예: 확장자 없이 공유된 파일).
   // 단, 텍스트/엑셀 계열(csv, html로 된 .xls 등)은 매직이 없으므로 확장자를 따른다.
   if (byMagic && byMagic !== byExt) return byMagic;
+  // 이름만 문서이고 속은 글자인 파일 (옛 프로그램의 .doc, 웹 화면을 그대로 저장한 .doc 등)
+  if (!byMagic && TEXT_IN_DISGUISE.has(byExt) && bytes.length && looksLikeText(bytes)) return 'text';
   if (byExt) return byExt;
   if (looksLikeText(bytes)) return 'text';
   return null;

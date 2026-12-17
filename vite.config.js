@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -31,15 +32,55 @@ const cspPlugin = (android) => ({
   },
 });
 
+// 워드는 머리말·꼬리말을 언제나 본문 뒤에 그리는데, 오피스 엔진은 꼬리말을 본문 위에 그린다.
+// 그래서 꼬리말에 쪽 배경 도형이 있는 문서는 본문이 통째로 가려진다. 그리는 순서를 바로잡는다.
+// 엔진을 올린 뒤 이 줄을 못 찾으면 빌드를 멈춰서 다시 확인하게 한다.
+const FOOTER_ROOTS = '...T?.blocks.map(e1=>({layer:"footer",node:e1,coordinateSpace:v}))??[]';
+const HEADER_ROOTS = '...w?.blocks.map(e1=>({layer:"header",node:e1,coordinateSpace:v}))??[],...ae.slice(se)]';
+const ENGINE_FIXES = [
+  [`...ce.slice(ue),${FOOTER_ROOTS}]`, '...ce.slice(ue)]'],
+  [HEADER_ROOTS, HEADER_ROOTS.replace('...ae.slice(se)]', `${FOOTER_ROOTS},...ae.slice(se)]`)],
+  // 단 구분선은 본문과 함께 그려져야 하므로 꼬리말 다음으로 민다.
+  ['e1.sourceLayer!=="behindText"&&e1.sourceLayer!=="header")', 'e1.sourceLayer!=="behindText"&&e1.sourceLayer!=="header"&&e1.sourceLayer!=="footer")'],
+];
+const officeLayerPlugin = () => {
+  let patched = false;
+  return {
+    name: 'office-footer-behind-body',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.includes('@silurus/ooxml/dist/document-pull-client')) return null;
+      for (const [from, to] of ENGINE_FIXES) {
+        if (code.split(from).length !== 2) this.error('@silurus/ooxml 이 바뀌었어요. vite.config.js 의 ENGINE_FIXES 를 확인하세요.');
+        code = code.replace(from, () => to);
+      }
+      patched = true;
+      return { code, map: null };
+    },
+    buildEnd(err) {
+      if (!err && this.environment?.mode === 'build' && !patched) this.error('@silurus/ooxml 의 쪽 조립 코드를 찾지 못했어요. vite.config.js 의 officeLayerPlugin 을 확인하세요.');
+    },
+  };
+};
+
 // 바탕화면 PWA 에서 "연결 프로그램"으로 열 수 있는 형식
 const FILE_TYPES = {
   'application/x-hwp': ['.hwp', '.hwt'],
   'application/hwp+zip': ['.hwpx'],
   'application/pdf': ['.pdf'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/msword': ['.doc'],
+  'application/vnd.oasis.opendocument.text': ['.odt'],
+  'application/rtf': ['.rtf'],
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+  'application/vnd.ms-excel.sheet.macroEnabled.12': ['.xlsm'],
+  'application/vnd.ms-excel.sheet.binary.macroEnabled.12': ['.xlsb'],
   'application/vnd.ms-excel': ['.xls'],
+  'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['.pptx'],
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow': ['.ppsx'],
+  'application/vnd.ms-powerpoint': ['.ppt', '.pps'],
+  'application/vnd.oasis.opendocument.presentation': ['.odp'],
   'text/csv': ['.csv'],
   'text/plain': ['.txt', '.log', '.md'],
 };
@@ -51,14 +92,21 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 5000,
     assetsInlineLimit: 0,
   },
+  resolve: {
+    alias: [{ find: /^crypto$/, replacement: fileURLToPath(new URL('./src/core/node-crypto-shim.js', import.meta.url)) }],
+  },
   optimizeDeps: {
-    exclude: ['@rhwp/core'],
+    // WASM·워커 파일을 import.meta.url 로 찾는 패키지는 미리 묶으면 경로가 깨진다.
+    exclude: ['@rhwp/core', '@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument', '@discourse/heic'],
   },
   server: {
     port: 5178,
     strictPort: true,
+    // 빌드 결과나 시험 파일이 바뀔 때 개발 서버가 새로고침되거나 꺼지지 않게
+    watch: { ignored: ['**/test-samples/**', '**/dist/**', '**/release/**', '**/android/**', '**/public/fonts/**'] },
   },
   plugins: [
+    officeLayerPlugin(),
     cspPlugin(mode === 'android'),
     // 안드로이드 앱은 파일이 앱 안에 들어 있으므로 오프라인 캐시(서비스 워커)가 필요 없다.
     mode !== 'android' &&
@@ -67,11 +115,13 @@ export default defineConfig(({ mode }) => ({
       srcDir: 'src',
       filename: 'sw.js',
       injectRegister: false,
+      showMaximumFileSizeToCacheInBytesWarning: true, // 아래 한도를 넘는 파일은 오류가 아니라 일부러 빼는 것
       manifestFilename: 'manifest.webmanifest',
       injectManifest: {
         globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
         globIgnores: ['pdfjs/**', '**/*.wasm'],
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // 큰 엔진은 미리 받지 않고, 그 형식을 처음 열 때 받아서 보관한다 (src/sw.js).
+        maximumFileSizeToCacheInBytes: 600 * 1024,
       },
       manifest: {
         id: './',
