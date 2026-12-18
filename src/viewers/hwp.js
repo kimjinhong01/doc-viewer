@@ -1,6 +1,6 @@
 import init, { HwpDocument } from '@rhwp/core';
 import wasmUrl from '@rhwp/core/rhwp_bg.wasm?url';
-import { PagedView } from '../core/paged.js';
+import { PagedView, pagedApi } from '../core/paged.js';
 import { fixHwp, paintTextArt } from '../core/hwp-fixups.js';
 
 // rhwp 는 줄바꿈 계산에 브라우저 글꼴 폭이 필요하다 (WASM 초기화 전에 등록).
@@ -76,6 +76,47 @@ function readPageSize(doc, i) {
   return { w: 794, h: 1123 }; // A4 @96dpi
 }
 
+// 한 화면에 여러 쪽의 SVG 가 함께 있으면 그러데이션·오려내기의 이름이 겹쳐 엉뚱한 쪽의 것이 쓰인다.
+let serial = 0;
+function uniqueIds(svg) {
+  const named = svg.querySelectorAll('[id]');
+  if (!named.length) return;
+  const tag = `p${++serial}-`;
+  const ids = new Set();
+  for (const el of named) {
+    ids.add(el.id);
+    el.id = tag + el.id;
+  }
+  for (const el of svg.querySelectorAll('*')) {
+    for (const attr of [...el.attributes]) {
+      if (attr.value.includes('url(#')) attr.value = attr.value.replace(/url\((["']?)#([^)"']+)\1\)/g, (m, q, id) => (ids.has(id) ? `url(#${tag}${id})` : m));
+      else if (attr.localName === 'href' && attr.value[0] === '#' && ids.has(attr.value.slice(1))) attr.value = `#${tag}${attr.value.slice(1)}`;
+    }
+  }
+}
+
+// 글자를 끌어서 고르고 복사하고 찾을 수 있게, 그림 위에 투명한 글자층을 얹는다.
+function textLayer(runs, { w, h }) {
+  const layer = document.createElement('div');
+  layer.className = 'hwp-text find-layer';
+  layer.style.width = `${w}px`;
+  layer.style.height = `${h}px`;
+  let last = null;
+  for (const r of runs) {
+    if (!r.text) continue;
+    if (last && (r.paraIdx !== last.paraIdx || Math.abs(r.y + r.h - last.y - last.h) > r.h * 0.5)) layer.append(document.createElement('br'));
+    last = r;
+    const span = document.createElement('span');
+    const font = `${r.fontSize}px '${String(r.fontFamily ?? '').replace(/['"\\]/g, '')}', sans-serif`;
+    const natural = globalThis.measureTextWidth(font, r.text);
+    span.textContent = r.text;
+    span.style.cssText = `left:${r.x}px;top:${r.y}px;line-height:${r.h}px;height:${r.h}px;font:${font};line-height:${r.h}px`;
+    if (natural > 0 && r.w > 0) span.style.transform = `scaleX(${r.w / natural})`;
+    layer.append(span);
+  }
+  return layer;
+}
+
 export default async function openHwp({ container, scroller, bytes, onPageChange, askPassword, setStatus }) {
   await ensureEngine(setStatus);
   setStatus?.('문서 배치 중…');
@@ -108,6 +149,35 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
   const count = doc.pageCount();
   const sizes = Array.from({ length: count }, (_, i) => readPageSize(doc, i));
 
+  const pageRuns = (i) => {
+    try {
+      return JSON.parse(doc.getPageTextLayout(i)).runs ?? [];
+    } catch (err) {
+      console.warn('hwp text', err);
+      return [];
+    }
+  };
+
+  async function draw(i) {
+    const text = doc.renderPageSvg(i);
+    const svg = sanitizeSvg(text);
+    if (!svg) throw new Error('svg render failed');
+    if (!svg.getAttribute('viewBox')) {
+      const w = parseFloat(svg.getAttribute('width')) || sizes[i].w;
+      const h = parseFloat(svg.getAttribute('height')) || sizes[i].h;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    }
+    await paintTextArt(svg, arts);
+    if (/data:image\/(x-)?[we]mf/.test(text)) await import('../core/metafile.js').then((m) => m.replaceMetafiles(svg)).catch((err) => console.warn('metafile', err));
+    uniqueIds(svg);
+    svg.removeAttribute('width');
+    svg.removeAttribute('height');
+    const wrap = document.createElement('div');
+    wrap.className = 'svg-page';
+    wrap.append(svg);
+    return wrap;
+  }
+
   const view = new PagedView({
     container,
     scroller,
@@ -115,22 +185,7 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
     onPageChange,
     rerenderOnZoom: false, // SVG 라서 확대해도 선명하다
     async renderPage(i, el) {
-      const text = doc.renderPageSvg(i);
-      const svg = sanitizeSvg(text);
-      if (!svg) throw new Error('svg render failed');
-      if (!svg.getAttribute('viewBox')) {
-        const w = parseFloat(svg.getAttribute('width')) || sizes[i].w;
-        const h = parseFloat(svg.getAttribute('height')) || sizes[i].h;
-        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-      }
-      await paintTextArt(svg, arts);
-      if (/data:image\/(x-)?[we]mf/.test(text)) await import('../core/metafile.js').then((m) => m.replaceMetafiles(svg)).catch((err) => console.warn('metafile', err));
-      svg.removeAttribute('width');
-      svg.removeAttribute('height');
-      const wrap = document.createElement('div');
-      wrap.className = 'svg-page';
-      wrap.append(svg);
-      el.replaceChildren(wrap);
+      el.replaceChildren(await draw(i), textLayer(pageRuns(i), sizes[i]));
       // 다음 쪽 계산 전에 브라우저가 화면을 그리게 한다.
       await new Promise((r) => setTimeout(r));
     },
@@ -140,18 +195,18 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
   });
   view.maxActive = 1; // WASM 은 단일 스레드라 동시에 돌려도 이득이 없다
 
-  return {
-    get pageCount() {
-      return view.pageCount;
+  return pagedApi(view, {
+    pageText: async (i) => pageRuns(i).map((r) => r.text).join(''),
+    draw,
+    async outline() {
+      const { outline = [] } = JSON.parse(doc.getOutlineNavigation());
+      return outline
+        .map((o) => ({ title: String(o.text ?? o.title ?? '').trim(), level: Math.max(0, (o.level ?? 1) - 1), page: o.page ?? o.pageIndex ?? o.pageNum }))
+        .filter((o) => o.title && Number.isInteger(o.page));
     },
-    fit: 'auto',
-    maxAutoZoom: 1.25,
-    contentSize: () => view.contentSize(),
-    setZoom: (z) => view.setZoom(z),
-    goToPage: (i) => view.goToPage(i),
     destroy() {
       view.destroy();
       try { doc.free(); } catch {}
     },
-  };
+  });
 }

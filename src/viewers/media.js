@@ -4,9 +4,15 @@ const MIME = {
   aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', weba: 'audio/webm',
 };
 
-export default async function openMedia({ container, bytes, ext }) {
+export default async function openMedia({ container, source, ext }) {
   const type = MIME[ext] ?? 'video/mp4';
-  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  // 큰 동영상도 바로 재생되도록 파일을 통째로 읽지 않고 주소로 넘긴다.
+  let url = source.url;
+  if (!url) {
+    const blob = source.blob ?? new Blob([await source.read()]);
+    url = URL.createObjectURL(blob.type === type ? blob : blob.slice(0, blob.size, type));
+  }
+  const revoke = () => url.startsWith('blob:') && URL.revokeObjectURL(url);
   const stage = document.createElement('div');
   stage.className = 'media-stage';
   const player = document.createElement(type.startsWith('audio') ? 'audio' : 'video');
@@ -32,7 +38,7 @@ export default async function openMedia({ container, bytes, ext }) {
       stage.append(note);
     }
   } catch (err) {
-    URL.revokeObjectURL(url);
+    revoke();
     throw err;
   }
   return {
@@ -46,7 +52,7 @@ export default async function openMedia({ container, bytes, ext }) {
       player.pause();
       player.removeAttribute('src');
       player.load();
-      URL.revokeObjectURL(url);
+      revoke();
     },
   };
 }

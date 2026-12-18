@@ -13,9 +13,16 @@
 | 파워포인트 PPTX / PPT / ODP | @silurus/ooxml | 표·차트·스마트아트·암호. 예비 엔진 [@aiden0z/pptx-renderer](https://github.com/aiden0z/pptx-renderer) |
 | 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG·AVIF |
 | HEIC / TIFF / PSD | @discourse/heic(libheif) / utif2 / ag-psd | 여러 쪽 TIFF, PSD 는 합쳐진 그림 |
+| WMF / EMF, 카메라 RAW | 직접 구현 | RAW 는 파일 안에 든 큰 미리보기 사진 |
+| 압축 ZIP·7Z·RAR·TAR·GZ·XZ·ISO·CAB, 만화책 CBZ·CBR | 직접 구현(`src/core/zip.js`) + [7z-wasm](https://github.com/use-strict/7z-wasm) | 풀지 않고 안의 파일을 바로 본다. 암호, 한글 이름(CP949) |
+| 메일 EML / MSG | postal-mime / 직접 구현(`src/core/msg.js`) | 첨부 파일도 바로 연다. 인터넷 그림은 불러오지 않는다 |
+| 전자책 EPUB, HTML, 마크다운, 주피터 노트북 | markdown-it, highlight.js + 스크립트를 막은 틀(`src/core/html-frame.js`) | |
+| 도면 DXF / DWG | 직접 구현(`src/viewers/cad.js`) | DWG 는 파일 안의 미리보기 그림만 |
+| 3D STL·OBJ·PLY·GLB·GLTF·3MF·FBX | three.js | 돌려 보기, 크기 표시 |
+| 글꼴 TTF·OTF·TTC·WOFF | 직접 구현 | 글꼴 견본 |
 | 동영상·소리 | 브라우저 기본 | 기기가 지원하는 코덱만 |
 | 애플 Pages / Numbers / Keynote | 파일 안의 미리보기 | 본문 형식이 공개돼 있지 않아 첫 쪽만 |
-| 텍스트 | 직접 구현 | UTF-8 / CP949 자동 인식, JSON 자동 정렬 |
+| 텍스트·코드 | 직접 구현 + highlight.js | UTF-8 / CP949 자동 인식, JSON 자동 정렬, 줄 번호 |
 
 문서에 쓰인 글꼴(함초롬바탕, 맑은 고딕 등)이 기기에 없으면 앱에 들어 있는 무료 글꼴로 대신 보여 준다.
 명조 계열은 **나눔명조**, 고딕 계열은 **Noto Sans KR** (둘 다 SIL OFL, `public/fonts/LICENSE-*.txt`).
@@ -24,10 +31,14 @@
 
 ## 사용법
 
-- **열기**: `열기` 버튼, `Ctrl+O`, 또는 창에 파일을 끌어다 놓기
-- **확대/축소**: `+`/`−` 버튼, `Ctrl + 휠`, `Ctrl +`/`Ctrl -`, 모바일은 두 손가락
-- **화면에 맞춤**: 배율(%) 버튼 또는 `Ctrl 0` / 폭에 맞춤: `↔` 버튼
-- **쪽 이동**: 쪽 번호 입력 후 Enter, `←`/`→`, PageUp/PageDown
+- **열기**: `열기` 버튼, `Ctrl+O`, 또는 창에 파일을 끌어다 놓기. 첫 화면에서 최근 파일을 다시 연다
+- **찾기**: `Ctrl+F` (띄어쓰기가 달라도 찾는다). `F3` 다음, `Shift+F3` 이전
+- **쪽 미리보기·목차**: 도구 모음의 옆 칸 버튼
+- **발표 보기**: `F5`. **인쇄**: `Ctrl+P` (엑셀은 지금 보는 시트를 A4 로 나눈다)
+- **확대/축소**: `+`/`−` 버튼, `Ctrl + 휠`, 모바일은 두 손가락이나 두 번 두드리기. `Ctrl 0` 화면에 맞춤
+- **쪽 이동**: 쪽 번호 입력 후 Enter, `←`/`→`, PageUp/PageDown. 사진은 같은 폴더의 이전·다음 사진
+- **이어보기**: 전에 보던 쪽부터 보여 준다. 최근 파일·이어보기는 `앱 정보·설정`에서 끌 수 있다
+- 전체 단축키는 `F1`
 
 ## Windows 앱
 
@@ -39,6 +50,8 @@ npm run dist:win      # release\DocViewer-Setup-<버전>.exe 생성
 - 설치 후 한글/PDF/오피스 파일을 오른쪽 클릭 → **연결 프로그램** → **문서 뷰어** 선택
   (항상 이 앱으로 열기를 체크하면 더블클릭으로 바로 열린다).
 - 코드 서명을 하지 않아서 처음 설치할 때 "Windows의 PC 보호" 창이 뜰 수 있다 → `추가 정보` → `실행`.
+- 문서를 보는 중에 다른 파일을 열면 새 창에서 열린다.
+- 문서 형식은 설치할 때 연결되고, 사진·압축·글 파일은 기본 프로그램을 바꾸지 않고 **연결 프로그램** 목록에만 오른다 (`build/installer.nsh`).
 - 설치 없이 바로 실행: `npm run app`
 
 ## 안드로이드 앱 (APK)
@@ -78,6 +91,8 @@ npm run dev           # http://localhost:5178
 ```
 
 - `src/main.js` — 화면, 툴바, 확대/축소, 파일 받기 (드래그앤드롭 / Windows 연결 프로그램 / PWA 공유)
+- `src/ui/*.js` — 찾기, 옆 칸, 메뉴, 발표 보기, 인쇄, 최근 파일, 설정, 화면 색
+- `src/core/source.js` — 어디서 온 파일이든 같은 모양으로 다루는 묶음
 - `src/detect.js` — 확장자 + 파일 내용으로 형식 판별, 텍스트 인코딩 판별
 - `src/core/paged.js` — 쪽 단위 문서(PDF·한글)의 지연 렌더링
 - `src/core/fonts.js` — 문서 글꼴 목록 뒤에 대체 한글 글꼴 붙이기 (`public/fonts` 는 `scripts/copy-assets.mjs` 가 만든다)
@@ -85,17 +100,19 @@ npm run dev           # http://localhost:5178
 - `src/core/metafile.js` — 브라우저가 못 그리는 WMF/EMF 그림을 PNG 로
 - `vite.config.js` 의 `ENGINE_FIXES` — 오피스 엔진이 꼬리말을 본문 위에 그리는 문제를 빌드할 때 고친다. 엔진을 올렸을 때 안 맞으면 빌드가 멈춘다
 - `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다). 한 엔진이 실패하면 `main.js` 의 `engines` 순서대로 다음 엔진이 연다
-- `electron/` — Windows 앱 (앱 안에서만 통하는 주소 `https://doc-viewer.invalid`, 실제 인터넷 요청은 차단, 파일 연결, 단일 창)
+- `electron/` — Windows 앱 (앱 안에서만 통하는 주소 `https://doc-viewer.invalid`, 실제 인터넷 요청은 차단, 파일 연결, 여러 창). 화면은 경로를 모르고 표(`/__file/<id>`)로만 파일을 읽는다 (`files.cjs`)
 - `src/sw.js` — 오프라인 캐시, 안드로이드 공유 받기
 - `test-samples/` — 테스트용 파일 (한글/PDF 샘플은 rhwp 저장소의 공개 샘플)
 
 자동 점검: `DOCVIEWER_SMOKE_OUT=결과.png` 환경 변수를 주고 Windows 앱을 실행하면
 파일을 연 화면을 PNG 로 저장하고 종료한다 (`결과.png.log` 에 콘솔 로그).
+`DOCVIEWER_SMOKE_JS` 로 화면에서 실행할 코드를, `DOCVIEWER_SMOKE_PDF=1` 로 인쇄 결과 PDF 를 함께 남길 수 있다.
 **엔진이나 Electron 쪽을 바꾸면 개발 화면만 보지 말고 이 점검을 꼭 돌릴 것** (주소·보안 정책이 달라서 배포본에서만 깨지는 일이 있다).
 
 ## 라이선스
 
-들어 있는 라이브러리는 대부분 MIT / Apache-2.0 / ISC, 글꼴은 SIL OFL 이다. 조건이 다른 것은 두 가지다.
+들어 있는 라이브러리는 대부분 MIT / Apache-2.0 / ISC, 글꼴은 SIL OFL 이다. 조건이 다른 것은 세 가지다.
 
+- `7z-wasm` (7-Zip) — LGPL-2.1, RAR 풀기 부분은 unRAR 제한(RAR 압축 프로그램을 만드는 데 쓸 수 없음). 따로 불러오는 WASM 파일
 - `@discourse/heic` 안의 libheif / libde265 — LGPL-3.0 (HEIC 사진용, 따로 불러오는 WASM 파일)
 - `@aiden0z/pptx-renderer` 안의 mtx-decompressor — MPL-2.0 (파워포인트 예비 엔진)

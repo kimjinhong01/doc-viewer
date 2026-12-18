@@ -37,6 +37,7 @@ export class PagedView {
       this.root.append(el);
       return { el, w: s.w, h: s.h, renderedZoom: 0, busy: false };
     });
+    this.rendered = null; // 쪽을 그린 뒤 불러 주는 함수 (찾기 표시용)
     this.layout();
 
     // 스크롤 위치로 화면 근처 쪽을 계산한다 (IntersectionObserver 는 숨겨진 창 등에서 멈출 수 있어 쓰지 않는다)
@@ -70,6 +71,7 @@ export class PagedView {
 
   layout() {
     const z = this.zoom;
+    this.root.style.setProperty('--page-zoom', String(z));
     for (const p of this.pages) {
       p.el.style.width = `${Math.round(p.w * z)}px`;
       p.el.style.height = `${Math.round(p.h * z)}px`;
@@ -79,11 +81,48 @@ export class PagedView {
   updateSize(i, w, h) {
     const p = this.pages[i];
     if (!p || (p.w === w && p.h === h)) return;
+    const before = p.el.offsetHeight;
+    const above = this.pageTop(i) + before <= this.scroller.scrollTop;
     p.w = w;
     p.h = h;
     p.el.style.width = `${Math.round(w * this.zoom)}px`;
     p.el.style.height = `${Math.round(h * this.zoom)}px`;
+    // 보고 있는 곳보다 위쪽의 크기가 바뀌면 화면이 밀리지 않게 그만큼 따라간다
+    if (above) this.scroller.scrollTop += p.el.offsetHeight - before;
     this.schedule();
+  }
+
+  // 그려 둔 쪽을 모두 버리고 다시 그린다 (돌리기 등)
+  refresh() {
+    for (const p of this.pages) p.renderedZoom = 0;
+    this.schedule();
+  }
+
+  // 확대/축소 기준점: 화면의 (ax, ay) 가 어느 쪽의 어느 위치인지 기억했다가 배율이 바뀐 뒤 같은 자리로 맞춘다.
+  // 쪽 사이 여백은 배율과 상관없이 일정해서, 단순히 곱하면 뒤쪽으로 갈수록 위치가 어긋난다.
+  anchorAt(ax, ay) {
+    if (!this.pages.length) return null;
+    const y = this.scroller.scrollTop + ay - this.rootTop();
+    let lo = 0;
+    let hi = this.pages.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.pages[mid].el.offsetTop <= y) lo = mid;
+      else hi = mid - 1;
+    }
+    const el = this.pages[lo].el;
+    const r = el.getBoundingClientRect();
+    const s = this.scroller.getBoundingClientRect();
+    return { i: lo, fx: (s.left + ax - r.left) / (r.width || 1), fy: (s.top + ay - r.top) / (r.height || 1) };
+  }
+
+  restoreAnchor(a, ax, ay) {
+    const el = this.pages[a?.i]?.el;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const s = this.scroller.getBoundingClientRect();
+    this.scroller.scrollTop += r.top + r.height * a.fy - (s.top + ay);
+    this.scroller.scrollLeft += r.left + r.width * a.fx - (s.left + ax);
   }
 
   setZoom(z) {
@@ -158,6 +197,7 @@ export class PagedView {
       if (this.destroyed) return;
       p.renderedZoom = zoom;
       p.el.classList.remove('loading');
+      this.rendered?.(i, p.el);
     } catch (err) {
       if (!this.destroyed) {
         console.warn(`page ${i + 1} render failed`, err);
@@ -197,9 +237,17 @@ export class PagedView {
     }
   }
 
-  goToPage(i) {
-    this.current = i;
-    this.scroller.scrollTop = this.pageTop(i) - 10;
+  goToPage(i, fraction = 0) {
+    if (this.current !== i) {
+      this.current = i;
+      this.onPageChange?.(i);
+    }
+    this.scroller.scrollTop = this.pageTop(i) + this.pages[i].el.offsetHeight * fraction - (fraction ? 0 : 10);
+    this.schedule();
+  }
+
+  isRendered(i) {
+    return !!this.pages[i]?.renderedZoom;
   }
 
   destroy() {
@@ -272,5 +320,24 @@ export function createZoomBox(container) {
     setZoom(z) {
       box.style.zoom = String(z);
     },
+  };
+}
+
+// 쪽 단위 뷰어가 공통으로 내놓는 기능 묶음.
+// 찾기·쪽 미리보기·발표·인쇄·이어보기가 형식을 가리지 않고 이 이름들만 쓴다.
+export function pagedApi(view, more = {}) {
+  return {
+    view,
+    get pageCount() {
+      return view.pageCount;
+    },
+    fit: 'auto',
+    maxAutoZoom: 1.25,
+    contentSize: () => view.contentSize(),
+    pageSize: (i) => ({ w: view.pages[i].w, h: view.pages[i].h }),
+    setZoom: (z) => view.setZoom(z),
+    goToPage: (i, fraction) => view.goToPage(i, fraction),
+    destroy: () => view.destroy(),
+    ...more,
   };
 }

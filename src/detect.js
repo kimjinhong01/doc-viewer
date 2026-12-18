@@ -12,13 +12,25 @@ const EXT_MAP = {
   ppt: 'slides', pps: 'slides', pot: 'slides', odp: 'slides', otp: 'slides',
   jpg: 'image', jpeg: 'image', jfif: 'image', png: 'image', apng: 'image', gif: 'image',
   webp: 'image', bmp: 'image', svg: 'image', avif: 'image', ico: 'image',
-  heic: 'raster', heif: 'raster', tif: 'raster', tiff: 'raster', psd: 'raster', psb: 'raster',
+  heic: 'raster', heif: 'raster', tif: 'raster', tiff: 'raster', psd: 'raster', psb: 'raster', wmf: 'raster', emf: 'raster',
+  // 카메라 원본(RAW)
+  cr2: 'raster', cr3: 'raster', nef: 'raster', nrw: 'raster', arw: 'raster', srf: 'raster', sr2: 'raster', dng: 'raster', raf: 'raster',
+  orf: 'raster', rw2: 'raster', pef: 'raster', srw: 'raster', raw: 'raster', '3fr': 'raster', erf: 'raster', mos: 'raster', mrw: 'raster',
   mp4: 'media', m4v: 'media', mov: 'media', webm: 'media', mkv: 'media', mp3: 'media', m4a: 'media', aac: 'media',
   wav: 'media', ogg: 'media', oga: 'media', opus: 'media', flac: 'media', weba: 'media',
   pages: 'iwork', numbers: 'iwork', key: 'iwork',
-  txt: 'text', text: 'text', md: 'text', markdown: 'text', log: 'text', json: 'text',
+  zip: 'archive', '7z': 'archive', rar: 'archive', tar: 'archive', gz: 'archive', tgz: 'archive', bz2: 'archive', xz: 'archive', iso: 'archive', cab: 'archive',
+  cbz: 'archive', cbr: 'archive', cb7: 'archive', cbt: 'archive',
+  eml: 'mail', msg: 'mail',
+  epub: 'epub', md: 'markdown', markdown: 'markdown', html: 'html', htm: 'html', xhtml: 'html', ipynb: 'notebook',
+  dxf: 'dxf', dwg: 'dwg',
+  stl: 'model', obj: 'model', ply: 'model', glb: 'model', gltf: 'model', '3mf': 'model', fbx: 'model',
+  ttf: 'font', otf: 'font', ttc: 'font', otc: 'font', woff: 'font', woff2: 'font',
+  txt: 'text', text: 'text', log: 'text', json: 'text',
   xml: 'text', yaml: 'text', yml: 'text', ini: 'text', cfg: 'text', conf: 'text', toml: 'text',
-  csv_txt: 'text', srt: 'text', smi: 'text', vtt: 'text', sql: 'text', html: 'text', htm: 'text',
+  csv_txt: 'text', srt: 'text', smi: 'text', vtt: 'text', sql: 'text',
+  ics: 'text', vcf: 'text', tex: 'text', properties: 'text', gradle: 'text', diff: 'text', patch: 'text', env: 'text',
+  swift: 'text', dart: 'text', lua: 'text', r: 'text', scala: 'text', pl: 'text', vb: 'text', scss: 'text', less: 'text', cjs: 'text', graphql: 'text',
   css: 'text', js: 'text', mjs: 'text', ts: 'text', jsx: 'text', tsx: 'text', py: 'text',
   java: 'text', kt: 'text', c: 'text', h: 'text', cpp: 'text', hpp: 'text', cs: 'text',
   go: 'text', rs: 'text', rb: 'text', php: 'text', sh: 'text', bat: 'text', cmd: 'text', ps1: 'text',
@@ -39,12 +51,25 @@ export const BADGE = {
   media: ['AV', 'img'],
   iwork: ['MAC', 'doc'],
   text: ['TXT', 'txt'],
+  archive: ['ZIP', 'zip'],
+  mail: ['MAIL', 'mail'],
+  epub: ['EPUB', 'book'],
+  markdown: ['MD', 'txt'],
+  html: ['WEB', 'mail'],
+  notebook: ['NB', 'ppt'],
+  dxf: ['CAD', 'cad'],
+  dwg: ['CAD', 'cad'],
+  model: ['3D', 'cad'],
+  font: ['가', 'txt'],
 };
 
 export const ACCEPT = Object.keys(EXT_MAP)
   .filter((e) => !e.includes('_'))
   .map((e) => '.' + e)
   .join(',');
+
+// 이름만 보고 어떤 형식인지 (목록의 아이콘용)
+export const formatOf = (name) => EXT_MAP[extOf(name)] ?? null;
 
 export function extOf(name) {
   const m = /\.([^.\\/]+)$/.exec(name || '');
@@ -151,13 +176,16 @@ function sniff(bytes, byExt) {
     if (contains(bytes, 'opendocument.text', { to: 200 })) return 'word';
     if (contains(bytes, 'opendocument.presentation', { to: 200 })) return 'slides';
     const names = zipEntryNames(bytes);
+    if (!names.length) return null; // 뒷부분이 잘린 파일
     const has = (prefix) => names.some((n) => n.startsWith(prefix));
     if (has('Contents/') && (has('Contents/section') || has('Contents/content.hpf'))) return 'hwp';
     if (has('word/')) return 'docx';
     if (has('xl/')) return names.includes('xl/workbook.bin') ? 'table' : 'sheet';
     if (has('ppt/')) return 'pptx';
     if (has('Index/') || names.includes('Index.zip')) return 'iwork';
-    return null;
+    if (names.includes('META-INF/container.xml') && contains(bytes, 'epub+zip', { to: 400 })) return 'epub';
+    if (has('3D/') && names.some((n) => n.endsWith('.model'))) return 'model';
+    return 'archive';
   }
   // OLE 복합 문서: hwp / xls / doc / ppt
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
@@ -171,11 +199,18 @@ function sniff(bytes, byExt) {
       return byExt === 'pptx' ? 'slides' : byExt;
     }
     if (contains(bytes, 'HWP Document File')) return 'hwp';
+    if (names.has('__properties_version1.0')) return 'mail';
     return null;
   }
   if (startsWith(bytes, [0x7b, 0x5c, 0x72, 0x74, 0x66])) return 'rtf'; // {\\rtf
   if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) return 'raster'; // TIFF
   if (startsWith(bytes, [0x38, 0x42, 0x50, 0x53])) return 'raster'; // PSD
+  if (startsWith(bytes, [0x37, 0x7a, 0xbc, 0xaf]) || startsWith(bytes, [0x52, 0x61, 0x72, 0x21]) || startsWith(bytes, [0x1f, 0x8b])) return 'archive'; // 7z, rar, gz
+  if (startsWith(bytes, [0x67, 0x6c, 0x54, 0x46])) return 'model'; // glTF
+  if (startsWith(bytes, [0x41, 0x43, 0x31, 0x30])) return 'dwg'; // AC10xx
+  if (startsWith(bytes, [0x00, 0x01, 0x00, 0x00, 0x00]) || startsWith(bytes, [0x4f, 0x54, 0x54, 0x4f]) || startsWith(bytes, [0x77, 0x4f, 0x46])) return 'font';
+  if (startsWith(bytes, [0xd7, 0xcd, 0xc6, 0x9a]) || (startsWith(bytes, [1, 0, 0, 0]) && contains(bytes, ' EMF', { from: 40, to: 44 }))) return 'raster'; // WMF, EMF
+  if (startsWith(bytes, [0x49, 0x44, 0x33]) || startsWith(bytes, [0x66, 0x4c, 0x61, 0x43]) || startsWith(bytes, [0x4f, 0x67, 0x67, 0x53]) || startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return 'media'; // MP3, FLAC, OGG, MKV/WEBM
   if (contains(bytes, 'ftyp', { to: 12 })) {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
     if (/^(hei|hev|mif1|msf1)/.test(brand)) return contains(bytes, 'avif', { to: 64 }) ? 'image' : 'raster';
@@ -190,12 +225,15 @@ function sniff(bytes, byExt) {
   return null;
 }
 
-const TEXT_IN_DISGUISE = new Set(['word', 'docx', 'rtf', 'slides', 'pptx']);
+const TEXT_IN_DISGUISE = new Set(['word', 'docx', 'rtf', 'slides', 'pptx', 'iwork']);
 
 export function detectFormat(name, bytes) {
   const ext = extOf(name);
   const byExt = EXT_MAP[ext] || null;
+  // CBZ·3MF·APK 같은 ZIP, TIFF 구조의 카메라 원본은 확장자가 더 정확하다
+  if (byExt === 'raster' && !/^(heic|heif|tiff?|ps[db]|[we]mf)$/.test(ext)) return 'raster';
   const byMagic = sniff(bytes, byExt);
+  if (byMagic === 'archive' && byExt) return byExt;
   // 확장자와 내용이 다르면 내용을 믿는다 (예: 확장자 없이 공유된 파일).
   // 단, 텍스트/엑셀 계열(csv, html로 된 .xls 등)은 매직이 없으므로 확장자를 따른다.
   if (byMagic && byMagic !== byExt) return byMagic;

@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -82,22 +83,50 @@ const FILE_TYPES = {
   'application/vnd.ms-powerpoint': ['.ppt', '.pps'],
   'application/vnd.oasis.opendocument.presentation': ['.odp'],
   'text/csv': ['.csv'],
-  'text/plain': ['.txt', '.log', '.md'],
+  'text/plain': ['.txt', '.log'],
+  'text/markdown': ['.md'],
+  'text/html': ['.html', '.htm'],
+  'application/x-ipynb+json': ['.ipynb'],
+  'application/epub+zip': ['.epub'],
+  'message/rfc822': ['.eml'],
+  'application/vnd.ms-outlook': ['.msg'],
+  'application/zip': ['.zip'],
+  'application/x-7z-compressed': ['.7z'],
+  'application/vnd.rar': ['.rar'],
+  'application/x-tar': ['.tar'],
+  'application/gzip': ['.gz', '.tgz'],
+  'application/vnd.comicbook+zip': ['.cbz'],
+  'image/vnd.dxf': ['.dxf'],
+  'model/stl': ['.stl'],
+  'model/obj': ['.obj'],
+  'model/gltf-binary': ['.glb'],
+  'model/3mf': ['.3mf'],
+  'font/ttf': ['.ttf'],
+  'font/otf': ['.otf'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/gif': ['.gif'],
+  'image/webp': ['.webp'],
+  'image/heic': ['.heic', '.heif'],
+  'image/tiff': ['.tif', '.tiff'],
+  'image/vnd.adobe.photoshop': ['.psd'],
 };
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 5000,
     assetsInlineLimit: 0,
   },
+  worker: { format: 'es' },
   resolve: {
     alias: [{ find: /^crypto$/, replacement: fileURLToPath(new URL('./src/core/node-crypto-shim.js', import.meta.url)) }],
   },
   optimizeDeps: {
     // WASM·워커 파일을 import.meta.url 로 찾는 패키지는 미리 묶으면 경로가 깨진다.
-    exclude: ['@rhwp/core', '@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument', '@discourse/heic'],
+    exclude: ['7z-wasm', '@rhwp/core', '@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument', '@discourse/heic'],
   },
   server: {
     port: 5178,
@@ -118,7 +147,7 @@ export default defineConfig(({ mode }) => ({
       showMaximumFileSizeToCacheInBytesWarning: true, // 아래 한도를 넘는 파일은 오류가 아니라 일부러 빼는 것
       manifestFilename: 'manifest.webmanifest',
       injectManifest: {
-        globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png}', 'licenses.txt'],
         globIgnores: ['pdfjs/**', '**/*.wasm'],
         // 큰 엔진은 미리 받지 않고, 그 형식을 처음 열 때 받아서 보관한다 (src/sw.js).
         maximumFileSizeToCacheInBytes: 600 * 1024,
@@ -127,13 +156,13 @@ export default defineConfig(({ mode }) => ({
         id: './',
         name: '문서 뷰어',
         short_name: '문서 뷰어',
-        description: '광고 없는 문서 뷰어 — 한글, PDF, 워드, 엑셀, 파워포인트, 이미지, 텍스트',
+        description: '광고 없이 어떤 파일이든 보는 뷰어 — 한글, PDF, 워드, 엑셀, 파워포인트, 사진, 압축 파일, 메일, 전자책, 도면, 3D',
         lang: 'ko',
         start_url: './',
         scope: './',
         display: 'standalone',
-        background_color: '#14171d',
-        theme_color: '#1f2430',
+        background_color: '#eceef2',
+        theme_color: '#ffffff',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

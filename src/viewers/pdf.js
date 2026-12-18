@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PagedView } from '../core/paged.js';
+import { PagedView, pagedApi } from '../core/paged.js';
+import { openLink } from '../core/links.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -49,6 +50,62 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     return pageCache.get(n);
   };
 
+  let turn = 0; // 사용자가 돌린 각도 (0, 90, 180, 270)
+  const viewportOf = (page, scale) => page.getViewport({ scale, rotation: (page.rotate + turn) % 360 });
+
+  async function paint(page, viewport, ratio) {
+    const px = viewport.width * viewport.height * ratio * ratio;
+    if (px > MAX_CANVAS_PIXELS) ratio *= Math.sqrt(MAX_CANVAS_PIXELS / px);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
+    canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
+    await page.render({
+      canvas,
+      viewport,
+      transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+    }).promise;
+    return canvas;
+  }
+
+  // 문서 안의 링크(목차에서 본문으로, 웹 주소)를 누를 수 있게 얹는다.
+  async function linkLayer(page, viewport) {
+    const layer = document.createElement('div');
+    layer.className = 'link-layer';
+    for (const a of await page.getAnnotations()) {
+      if (a.subtype !== 'Link' || (!a.url && !a.dest)) continue;
+      const [x1, y1] = viewport.convertToViewportPoint(a.rect[0], a.rect[1]);
+      const [x2, y2] = viewport.convertToViewportPoint(a.rect[2], a.rect[3]);
+      const link = document.createElement('a');
+      link.href = a.url || '#';
+      if (a.url) link.title = a.url;
+      link.style.cssText =
+        `left:${(Math.min(x1, x2) / viewport.width) * 100}%;top:${(Math.min(y1, y2) / viewport.height) * 100}%;` +
+        `width:${(Math.abs(x2 - x1) / viewport.width) * 100}%;height:${(Math.abs(y2 - y1) / viewport.height) * 100}%`;
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        if (a.url) openLink(a.url);
+        else goToDest(a.dest);
+      });
+      layer.append(link);
+    }
+    return layer;
+  }
+
+  async function pageOfDest(dest) {
+    try {
+      const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+      const ref = explicit?.[0];
+      if (ref == null) return null;
+      return typeof ref === 'object' ? await doc.getPageIndex(ref) : Number(ref);
+    } catch {
+      return null;
+    }
+  }
+  async function goToDest(dest) {
+    const i = await pageOfDest(dest);
+    if (i != null) view.goToPage(i);
+  }
+
   const view = new PagedView({
     container,
     scroller,
@@ -56,26 +113,16 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     onPageChange,
     async renderPage(i, el, zoom) {
       const page = await getPage(i + 1);
-      const viewport = page.getViewport({ scale: zoom * CSS_UNITS });
-      let ratio = window.devicePixelRatio || 1;
-      const px = viewport.width * viewport.height * ratio * ratio;
-      if (px > MAX_CANVAS_PIXELS) ratio *= Math.sqrt(MAX_CANVAS_PIXELS / px);
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.floor(viewport.width * ratio);
-      canvas.height = Math.floor(viewport.height * ratio);
-      await page.render({
-        canvas,
-        viewport,
-        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-      }).promise;
+      const viewport = viewportOf(page, zoom * CSS_UNITS);
+      const canvas = await paint(page, viewport, window.devicePixelRatio || 1);
 
       // 텍스트 선택/복사용 투명 레이어
       const textDiv = document.createElement('div');
-      textDiv.className = 'textLayer';
+      textDiv.className = 'textLayer find-layer';
       el.style.setProperty('--total-scale-factor', String(viewport.scale));
       el.style.setProperty('--scale-round-x', '1px');
       el.style.setProperty('--scale-round-y', '1px');
+      let links = null;
       try {
         const tl = new pdfjs.TextLayer({
           textContentSource: page.streamTextContent(),
@@ -83,10 +130,11 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
           viewport,
         });
         await tl.render();
+        links = await linkLayer(page, viewport);
       } catch (err) {
         console.warn('text layer', err);
       }
-      el.replaceChildren(canvas, textDiv);
+      el.replaceChildren(canvas, textDiv, ...(links?.firstChild ? [links] : []));
     },
     releasePage(i, el) {
       for (const c of el.querySelectorAll('canvas')) {
@@ -104,25 +152,41 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     for (let n = 2; n <= doc.numPages && !view.destroyed; n++) {
       const page = await doc.getPage(n).catch(() => null);
       if (!page || view.destroyed) continue;
-      const vp = page.getViewport({ scale: CSS_UNITS });
+      const vp = viewportOf(page, CSS_UNITS);
       view.updateSize(n - 1, vp.width, vp.height);
       if (n % 50 === 0) await new Promise((r) => setTimeout(r));
     }
   })();
 
-  return {
-    _view: view,
-    get pageCount() {
-      return view.pageCount;
+  return pagedApi(view, {
+    async pageText(i) {
+      const { items } = await (await getPage(i + 1)).getTextContent();
+      return items.map((t) => t.str ?? '').join('');
     },
-    fit: 'auto',
-    maxAutoZoom: 1.25,
-    contentSize: () => view.contentSize(),
-    setZoom: (z) => view.setZoom(z),
-    goToPage: (i) => view.goToPage(i),
+    async draw(i, width) {
+      const page = await getPage(i + 1);
+      const base = viewportOf(page, 1);
+      return paint(page, viewportOf(page, width / base.width), 1);
+    },
+    async outline() {
+      const flat = [];
+      const walk = (items, level) => {
+        for (const it of items ?? []) {
+          flat.push({ title: it.title, level, dest: it.dest });
+          if (flat.length < 3000) walk(it.items, level + 1);
+        }
+      };
+      walk(await doc.getOutline(), 0);
+      return flat.filter((o) => o.dest).map((o) => ({ title: o.title, level: o.level, go: () => goToDest(o.dest) }));
+    },
+    rotate(deg) {
+      turn = (turn + deg + 360) % 360;
+      view.pages.forEach((p, i) => view.updateSize(i, p.h, p.w));
+      view.refresh();
+    },
     destroy() {
       view.destroy();
       task.destroy();
     },
-  };
+  });
 }

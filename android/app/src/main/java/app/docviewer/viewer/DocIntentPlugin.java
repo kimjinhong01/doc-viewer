@@ -80,6 +80,7 @@ public class DocIntentPlugin extends Plugin {
             JSObject data = new JSObject();
             data.put("path", out.getAbsolutePath());
             data.put("name", name);
+            data.put("size", out.length());
             notifyListeners("open", data, true);
         } catch (Exception e) {
             JSObject data = new JSObject();

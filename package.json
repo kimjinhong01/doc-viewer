@@ -2,8 +2,8 @@
   "name": "doc-viewer",
   "productName": "문서 뷰어",
   "private": true,
-  "version": "0.1.2",
-  "description": "광고 없는 문서 뷰어 (HWP/PDF/Office/이미지/텍스트)",
+  "version": "0.2.0",
+  "description": "광고 없이 어떤 파일이든 보는 뷰어 (HWP/PDF/Office/사진/압축/메일/전자책/도면/3D)",
   "author": "DocViewer",
   "type": "module",
   "main": "electron/main.cjs",
@@ -31,16 +31,21 @@
     "@silurus/ooxml": "0.91.2",
     "@silurus/ooxml-legacy-office": "0.91.2",
     "@silurus/ooxml-opendocument": "0.91.2",
+    "7z-wasm": "1.2.0",
     "ag-psd": "34.2.6",
     "cfb": "1.2.2",
     "docx-preview": "0.4.1",
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
     "exceljs": "4.4.0",
+    "highlight.js": "11.13.0",
     "jszip": "3.10.1",
+    "markdown-it": "15.1.0",
     "office-crypto": "0.1.0",
     "pako": "2.1.0",
     "pdfjs-dist": "6.5.438",
+    "postal-mime": "4.2.1",
+    "three": "0.187.0",
     "utif2": "4.1.0",
     "vite": "7.3.8",
     "vite-plugin-pwa": "2.0.0",
@@ -75,14 +80,17 @@
       "createStartMenuShortcut": true,
       "shortcutName": "문서 뷰어",
       "uninstallDisplayName": "문서 뷰어",
-      "artifactName": "DocViewer-Setup-${version}.${ext}"
+      "artifactName": "DocViewer-Setup-${version}.${ext}",
+      "include": "build/installer.nsh"
     },
     "fileAssociations": [
       {
         "ext": [
           "hwp",
           "hwpx",
-          "hwt"
+          "hwt",
+          "hwtx",
+          "hml"
         ],
         "name": "HWP.Document",
         "description": "한글 문서",
@@ -102,7 +110,9 @@
           "docm",
           "doc",
           "rtf",
-          "odt"
+          "odt",
+          "dotx",
+          "dot"
         ],
         "name": "Word.Document",
         "description": "워드 문서",
@@ -116,7 +126,9 @@
           "xlsb",
           "xls",
           "ods",
-          "csv"
+          "csv",
+          "xltx",
+          "tsv"
         ],
         "name": "Excel.Sheet",
         "description": "엑셀 문서",
@@ -130,7 +142,9 @@
           "ppsx",
           "ppt",
           "pps",
-          "odp"
+          "odp",
+          "potx",
+          "ppsm"
         ],
         "name": "PowerPoint.Show",
         "description": "파워포인트 문서",

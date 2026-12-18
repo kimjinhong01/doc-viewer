@@ -38,13 +38,50 @@ export default async function openImage({ container, bytes, ext }) {
     h = 768;
   }
 
+  // 돌리기: 그림을 돌리고, 돌린 크기만큼의 자리를 잡는다.
+  let turn = 0;
+  let zoom = 1;
+  const frame = document.createElement('div');
+  frame.className = 'image-frame';
+  img.replaceWith(frame);
+  frame.append(img);
+  const side = () => turn % 180 !== 0;
+  const layout = () => {
+    const iw = Math.round(w * zoom);
+    const ih = Math.round(h * zoom);
+    frame.style.width = `${side() ? ih : iw}px`;
+    frame.style.height = `${side() ? iw : ih}px`;
+    img.style.width = `${iw}px`;
+    img.style.height = `${ih}px`;
+    img.style.transform = `translate(-50%, -50%) rotate(${turn}deg)`;
+  };
+  // 작은 픽셀 그림을 크게 볼 때 뭉개지지 않게
+  const pixelated = ext !== 'svg' && Math.max(w, h) <= 128;
+  if (pixelated) img.classList.add('pixelated');
+
   return {
     pageCount: 0,
     fit: 'page',
-    contentSize: () => ({ width: w, height: h }),
+    picture: true,
+    contentSize: () => (side() ? { width: h, height: w } : { width: w, height: h }),
     setZoom(z) {
-      img.style.width = `${Math.round(w * z)}px`;
-      img.style.height = `${Math.round(h * z)}px`;
+      zoom = z;
+      layout();
+    },
+    rotate(deg) {
+      turn = (turn + deg + 360) % 360;
+      layout();
+    },
+    async draw() {
+      const canvas = document.createElement('canvas');
+      const k = Math.min(1, Math.sqrt(16_000_000 / (w * h)));
+      canvas.width = Math.max(1, Math.round((side() ? h : w) * k));
+      canvas.height = Math.max(1, Math.round((side() ? w : h) * k));
+      const g = canvas.getContext('2d');
+      g.translate(canvas.width / 2, canvas.height / 2);
+      g.rotate((turn * Math.PI) / 180);
+      g.drawImage(img, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
+      return canvas;
     },
     goToPage() {},
     destroy() {

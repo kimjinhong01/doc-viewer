@@ -1,6 +1,7 @@
 // 워드·엑셀·파워포인트(신형/구형)와 오픈도큐먼트 뷰어.
 // @silurus/ooxml: Rust/WASM 해석기 + 캔버스 렌더러. 쪽 나눔, 차트, 조건부 서식, 암호 해제까지 한다.
-import { PagedView } from '../core/paged.js';
+import { PagedView, pagedApi } from '../core/paged.js';
+import { openLink as openUrl } from '../core/links.js';
 import { officeFonts } from '../core/office-fonts.js';
 
 const MAX_CANVAS_PIXELS = 16_000_000; // iOS Safari 캔버스 한계 근처
@@ -69,13 +70,12 @@ async function unlockLegacy(bytes, askPassword) {
 }
 
 function openLink(target, goInternal) {
-  if (target.kind === 'external') {
-    if (/^(https?|mailto|tel):/i.test(target.url)) window.open(target.url, '_blank', 'noopener,noreferrer');
-  } else goInternal(target);
+  if (target.kind === 'external') openUrl(target.url);
+  else goInternal(target);
 }
 
 // 캔버스로 그린 쪽들을 세로로 이어 보여 준다. 글자 선택용 투명 글자층을 위에 얹는다.
-function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer, onDestroy }) {
+function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer, onDestroy, more }) {
   const view = new PagedView({
     container,
     scroller,
@@ -92,7 +92,7 @@ function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       const layer = document.createElement('div');
-      layer.className = 'office-text';
+      layer.className = 'office-text find-layer';
       textLayer(layer, runs, width, height, i);
       releaseCanvas(el);
       el.replaceChildren(canvas, layer);
@@ -104,20 +104,20 @@ function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer
   });
   return {
     view,
-    api: {
-      get pageCount() {
-        return view.pageCount;
+    api: pagedApi(view, {
+      async draw(i, width) {
+        const canvas = document.createElement('canvas');
+        const px = Math.min(width, Math.sqrt((MAX_CANVAS_PIXELS * sizes[i].w) / sizes[i].h));
+        await draw(canvas, i, { width: Math.round(px), dpr: 1 });
+        canvas.style.cssText = '';
+        return canvas;
       },
-      fit: 'auto',
-      maxAutoZoom: 1.25,
-      contentSize: () => view.contentSize(),
-      setZoom: (z) => view.setZoom(z),
-      goToPage: (i) => view.goToPage(i),
+      ...more,
       destroy() {
         view.destroy();
         onDestroy();
       },
-    },
+    }),
   };
 }
 
@@ -128,6 +128,28 @@ function releaseCanvas(el) {
 
 /* ───────────────────────── 워드 계열 ───────────────────────── */
 
+// 워드가 아닌 프로그램(python-docx 등)이 만든 문서는 한글 글인데도 "동아시아 글꼴 = 일본어"로 적혀 있는 일이 많다.
+// 그대로 그리면 일본 글꼴의 줄 높이에 한글이 끼어 잘리므로, 한글 문서면 한국어 글꼴을 쓰게 바꾼다.
+async function preferKoreanFonts(bytes) {
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes;
+  try {
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(bytes);
+    const settings = await zip.file('word/settings.xml')?.async('string');
+    const other = /(<w:themeFontLang\b[^>]*w:eastAsia=")(?:ja|zh)[^"]*(")/;
+    if (!settings || !other.test(settings)) return bytes;
+    const body = (await zip.file('word/document.xml')?.async('string')) ?? '';
+    const hangul = body.match(/[가-힣]/g)?.length ?? 0;
+    const kana = body.match(/[ぁ-ヿ]/g)?.length ?? 0;
+    if (!hangul || kana > hangul) return bytes;
+    zip.file('word/settings.xml', settings.replace(other, '$1ko-KR$2'));
+    return await zip.generateAsync({ type: 'uint8array' });
+  } catch (err) {
+    console.warn('korean fonts', err);
+    return bytes;
+  }
+}
+
 export async function openWord({ container, scroller, bytes, onPageChange, askPassword }) {
   const [{ DocxDocument, buildDocxTextLayer }, { legacyDoc }, { odt }] = await Promise.all([
     import('@silurus/ooxml/docx'),
@@ -135,7 +157,7 @@ export async function openWord({ container, scroller, bytes, onPageChange, askPa
     import('@silurus/ooxml-opendocument/odt'),
   ]);
   const { math } = await import('@silurus/ooxml/math');
-  const plain = await unlockLegacy(bytes, askPassword);
+  const plain = await preferKoreanFonts(await unlockLegacy(bytes, askPassword));
   const doc = await withPassword(askPassword, (password) =>
     DocxDocument.load(exactBuffer(plain), { ...baseOptions(), legacyDoc, odt, math, password }),
   );
@@ -161,8 +183,38 @@ export async function openWord({ container, scroller, bytes, onPageChange, askPa
         }),
       ),
     onDestroy: () => doc.destroy(),
+    more: {
+      pageText: async (i) => (await doc.collectPageRuns(i)).map((r) => r.text).join(''),
+      outline: () => headings(doc, api),
+    },
   });
   return api;
+}
+
+// 제목 스타일이 붙은 문단을 순서대로 뽑고, 그 글이 몇 쪽에 있는지 찾는다.
+async function headings(doc, api) {
+  const { squash } = await import('../core/text-search.js');
+  const list = [];
+  for (const line of (await doc.toMarkdown()).split('\n')) {
+    const m = /^(#{1,6})\s+(.+)$/.exec(line);
+    const title = m?.[2].replace(/\\([\\`*_{}[\]()#+.!|>~-])/g, '$1').replace(/\*\*|__|<[^>]+>/g, '').trim();
+    if (title) list.push({ title, level: m[1].length - 1 });
+  }
+  const texts = [];
+  let page = 0;
+  let from = 0;
+  for (const item of list) {
+    const key = squash(item.title).text;
+    for (let i = page; i < api.pageCount; i++) {
+      texts[i] ??= squash(await api.pageText(i)).text;
+      const at = texts[i].indexOf(key, i === page ? from : 0);
+      if (at < 0) continue;
+      item.page = page = i;
+      from = at + key.length;
+      break;
+    }
+  }
+  return list.filter((o) => o.page !== undefined);
 }
 
 export async function openRtf(options) {
@@ -235,6 +287,12 @@ export async function openSlides({ container, scroller, bytes, onPageChange, ask
       }
     },
     onDestroy: () => pres.destroy(),
+    more: {
+      slides: true,
+      pageText: async (i) => (await pres.collectSlideRuns(i)).map((r) => r.text).join(''),
+      isHidden: (i) => pres.isHidden(i),
+      notes: (i) => pres.getNotes(i),
+    },
   });
   return api;
 }
@@ -336,6 +394,19 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
       }
     },
     goToPage() {},
+    paper: async () => (await import('./sheet-print.js')).paperFor(workbook, viewer),
+    position: () => ({ sheet: viewer.sheetIndex, at: viewer.getViewportOffset() }),
+    async restore({ sheet, at }) {
+      if (!(sheet >= 0 && sheet < viewer.sheetCount)) return;
+      await viewer.goToSheet(sheet);
+      if (at) await viewer.setViewportOffset(at);
+    },
+    find: {
+      search: (q) => viewer.findText(q),
+      next: async () => (await viewer.findNext())?.matchIndex,
+      prev: async () => (await viewer.findPrev())?.matchIndex,
+      clear: () => viewer.clearFind(),
+    },
     destroy() {
       viewer.destroy();
       workbook.destroy();

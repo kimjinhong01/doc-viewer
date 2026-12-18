@@ -1,5 +1,5 @@
 // 브라우저가 직접 못 여는 그림: 아이폰 사진(HEIC), 스캔·팩스(TIFF, 여러 쪽), 포토샵(PSD)
-import { PagedView } from '../core/paged.js';
+import { PagedView, pagedApi } from '../core/paged.js';
 
 const fail = (msg) => Object.assign(new Error(msg), { userFacing: true });
 const MAX_PIXELS = 16_000_000; // iOS Safari 캔버스 한계 근처
@@ -68,22 +68,44 @@ async function psd(bytes) {
   return [{ w: doc.width, h: doc.height, draw: () => shrink(doc.canvas) }];
 }
 
-export default async function openRaster({ container, scroller, bytes, onPageChange }) {
-  const kind = bytes[0] === 0x38 ? psd : bytes[4] === 0x66 && bytes[5] === 0x74 ? heic : tiff;
+function turned(source, turn) {
+  if (!turn) return source;
+  const side = turn % 180 !== 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = side ? source.height : source.width;
+  canvas.height = side ? source.width : source.height;
+  const g = canvas.getContext('2d');
+  g.translate(canvas.width / 2, canvas.height / 2);
+  g.rotate((turn * Math.PI) / 180);
+  g.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
+const KINDS = { psd: () => psd, psb: () => psd, wmf: () => metafile, emf: () => metafile };
+const RAW = new Set(['cr2', 'cr3', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'dng', 'raf', 'orf', 'rw2', 'pef', 'srw', 'raw', '3fr', 'erf', 'kdc', 'mos', 'mrw', 'x3f']);
+
+export default async function openRaster({ container, scroller, bytes, ext, onPageChange }) {
+  const kind = RAW.has(ext) ? cameraRaw : bytes[0] === 0x38 ? psd : bytes[4] === 0x66 && bytes[5] === 0x74 ? heic : KINDS[ext]?.() ?? tiff;
   let pages;
   try {
-    pages = await kind(bytes);
+    pages = await kind(bytes, ext);
   } catch (err) {
     if (err?.userFacing) throw err;
     console.warn(err);
     throw fail('그림 파일이 손상됐거나 지원하지 않는 방식으로 저장됐어요.');
   }
   if (!pages.length) throw fail('그림이 들어 있지 않은 파일이에요.');
+  return openPictures({ container, scroller, onPageChange, pages });
+}
 
+// 그림 여러 장을 쪽처럼 이어 보여 준다 (여러 쪽 TIFF, 만화 묶음 CBZ 등)
+export function openPictures({ container, scroller, onPageChange, pages, more }) {
+  let turn = 0;
   const clear = (el) => {
     for (const c of el.querySelectorAll('canvas')) c.width = c.height = 0;
     el.replaceChildren();
   };
+  const draw = async (i) => turned(await pages[i].draw(), turn);
   const view = new PagedView({
     container,
     scroller,
@@ -91,19 +113,87 @@ export default async function openRaster({ container, scroller, bytes, onPageCha
     rerenderOnZoom: false,
     sizes: pages.map(({ w, h }) => ({ w, h })),
     async renderPage(i, el) {
-      el.replaceChildren(pages[i].draw());
+      const canvas = await draw(i);
+      if (pages[i].measure) view.updateSize(i, ...(turn % 180 ? [pages[i].h, pages[i].w] : [pages[i].w, pages[i].h]));
+      el.replaceChildren(canvas);
     },
     releasePage: (i, el) => clear(el),
   });
-  return {
-    get pageCount() {
-      return view.pageCount;
-    },
+  return pagedApi(view, {
     fit: pages.length > 1 ? 'auto' : 'page',
     maxAutoZoom: 1,
-    contentSize: () => view.contentSize(),
-    setZoom: (z) => view.setZoom(z),
-    goToPage: (i) => view.goToPage(i),
-    destroy: () => view.destroy(),
-  };
+    picture: pages.length === 1,
+    draw,
+    rotate(deg) {
+      turn = (turn + deg + 360) % 360;
+      view.pages.forEach((p, i) => view.updateSize(i, p.h, p.w));
+      view.refresh();
+    },
+    ...more,
+  });
+}
+
+// 카메라 원본(RAW): 파일 안에 카메라가 넣어 둔 JPEG 가운데 가장 큰 것을 보여 준다.
+async function cameraRaw(bytes, ext) {
+  let best = null;
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] !== 0xff || bytes[i + 1] !== 0xd8 || bytes[i + 2] !== 0xff) continue;
+    const size = jpegSize(bytes, i);
+    if (size && (!best || size.w * size.h > best.w * best.h)) best = { ...size, at: i };
+    if (size) i = size.next - 1;
+  }
+  if (!best) {
+    if (ext === 'dng') return tiff(bytes);
+    throw fail('미리보기 사진이 들어 있지 않은 카메라 원본 파일이에요.');
+  }
+  const source = await createImageBitmap(new Blob([bytes.subarray(best.at)], { type: 'image/jpeg' }), { imageOrientation: 'none' });
+  const image = turned(source, orientationOf(bytes));
+  return [{ w: image.width, h: image.height, draw: () => shrink(image) }];
+}
+
+// JPEG 머리 부분을 따라가 크기를 읽는다. 8비트 기본·점진 방식만 (RAW 자체의 무손실 JPEG 는 브라우저가 못 연다)
+function jpegSize(bytes, start) {
+  let p = start + 2;
+  while (p + 9 < bytes.length) {
+    if (bytes[p] !== 0xff) return null;
+    const marker = bytes[p + 1];
+    const len = (bytes[p + 2] << 8) | bytes[p + 3];
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      if (marker === 0xc3 || bytes[p + 4] !== 8) return null;
+      const h = (bytes[p + 5] << 8) | bytes[p + 6];
+      const w = (bytes[p + 7] << 8) | bytes[p + 8];
+      return w && h ? { w, h, next: p + 2 + len } : null;
+    }
+    if (marker === 0xda || marker === 0xd9 || len < 2) return null;
+    p += 2 + len;
+  }
+  return null;
+}
+
+// TIFF 구조(CR2, NEF, ARW, DNG…)의 첫 목록에서 찍은 방향을 읽는다.
+function orientationOf(bytes) {
+  const le = bytes[0] === 0x49 && bytes[1] === 0x49;
+  if (!le && !(bytes[0] === 0x4d && bytes[1] === 0x4d)) return 0;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ifd = v.getUint32(4, le);
+  if (ifd + 2 > bytes.length) return 0;
+  for (let i = 0, n = v.getUint16(ifd, le); i < n && ifd + 14 + i * 12 <= bytes.length; i++) {
+    if (v.getUint16(ifd + 2 + i * 12, le) === 0x112) return { 3: 180, 6: 90, 8: 270 }[v.getUint16(ifd + 10 + i * 12, le)] ?? 0;
+  }
+  return 0;
+}
+
+// 윈도우 그림 파일(WMF, EMF)
+async function metafile(bytes) {
+  const { metafileToPng } = await import('../core/metafile.js');
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let box = null;
+  if (bytes.length > 44 && v.getUint32(0, true) === 1) box = [0, 4, 8, 12].map((o) => v.getInt32(24 + o, true)); // EMF
+  else if (bytes.length > 22 && v.getUint32(0, true) === 0x9ac6cdd7) box = [0, 2, 4, 6].map((o) => v.getInt16(6 + o, true)); // WMF
+  const ratio = box ? Math.abs((box[2] - box[0]) / (box[3] - box[1])) : 0;
+  const png = await metafileToPng(bytes, ratio > 0.05 && ratio < 20 ? ratio : 1.4);
+  const image = new Image();
+  image.src = png;
+  await image.decode();
+  return [{ w: image.naturalWidth / 2, h: image.naturalHeight / 2, draw: () => shrink(image) }];
 }

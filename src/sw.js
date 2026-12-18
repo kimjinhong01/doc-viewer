@@ -3,7 +3,8 @@ import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';
 
-self.skipWaiting();
+// 새 버전은 문서를 보고 있지 않을 때만 바꿔 끼운다 (보는 도중 바뀌면 아직 안 받은 조각을 찾지 못한다)
+self.addEventListener('message', (event) => event.data === 'use-new-version' && self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 cleanupOutdatedCaches();
