@@ -1,6 +1,7 @@
 // 웹 문서 계열: HTML, 마크다운, 주피터 노트북, 전자책(EPUB)
 import { createHtmlFrame } from '../core/html-frame.js';
-import { decodeText } from '../detect.js';
+import { isMhtml, readMhtml } from '../core/mhtml.js';
+import { decodeHtml, decodeText } from '../detect.js';
 
 const fail = (msg) => Object.assign(new Error(msg), { userFacing: true });
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -24,7 +25,7 @@ async function markdown(text) {
     linkify: true,
     highlight: (code, lang) => (hljs.getLanguage(lang) ? hljs.highlight(code, { language: lang }).value : ''),
   });
-  const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text); // 글 정보(front matter)는 본문이 아니다
+  const front = /^---\r?\n(?:(?:[\w-]+:|[ \t]+\S|- |#)[^\n]*\n|\r?\n)+---\r?\n/.exec(text); // 글 정보(front matter)는 본문이 아니다
   return md
     .render(front ? text.slice(front[0].length) : text)
     .replace(/<li>(\s*<p>)?\[( |x)\] /gi, (m, p, x) => `<li style="list-style:none">${p ?? ''}<input type="checkbox" disabled${x === ' ' ? '' : ' checked'}>`);
@@ -36,13 +37,7 @@ export async function openMarkdown(o) {
 }
 
 export async function openHtml(o) {
-  let html = decodeText(o.bytes);
-  const charset = /<meta[^>]+charset=["']?([\w-]+)/i.exec(html.slice(0, 4096))?.[1];
-  if (charset && !/utf-?8|euc-kr|ks_c/i.test(charset)) {
-    try {
-      html = new TextDecoder(charset).decode(o.bytes);
-    } catch {}
-  }
+  const html = (isMhtml(o.bytes) && readMhtml(o.bytes, decodeHtml)) || decodeHtml(o.bytes);
   const styled = /<(style|link)\b/i.test(html);
   return (await createHtmlFrame({ ...o, html, css: styled ? 'body{background:#fff}' : ARTICLE, width: 1080, reflow: !styled || /<meta[^>]+name=["']?viewport/i.test(html) })).api;
 }
@@ -61,6 +56,7 @@ export async function openNotebook(o) {
   const { default: hljs } = await import('highlight.js/lib/common');
   const join = (s) => (Array.isArray(s) ? s.join('') : String(s ?? ''));
   const code = (s) => (hljs.getLanguage(lang) ? hljs.highlight(s, { language: lang }).value : escape(s));
+  const plain = (s) => escape(s.replace(/\u001b\[[\d;?]*[A-Za-z]/g, '').replace(/^.*\r(?!\n|$)/gm, '')); // 색 지정 부호와, 덮어쓴 진행 막대를 뺀다
   const output = (out) => {
     const d = out.data ?? out;
     const image = ['image/png', 'image/jpeg', 'png', 'jpeg'].find((k) => d[k]);
@@ -68,16 +64,24 @@ export async function openNotebook(o) {
     if (d['image/svg+xml']) return join(d['image/svg+xml']);
     if (d['text/html']) return join(d['text/html']);
     if (out.ename) {
-      const trace = (out.traceback ?? []).join('\n').replace(/\u001b\[[\d;]*m/g, '');
-      return `<pre class="nb-err">${escape(trace || `${out.ename}: ${out.evalue}`)}</pre>`;
+      const trace = (out.traceback ?? []).join('\n');
+      return `<pre class="nb-err">${plain(trace || `${out.ename}: ${out.evalue}`)}</pre>`;
     }
     const text = d['text/plain'] ?? d.text;
-    return text ? `<pre>${escape(join(text))}</pre>` : '';
+    return text ? `<pre>${plain(join(text))}</pre>` : '';
   };
   const parts = [];
   for (const cell of cells) {
     const src = join(cell.source ?? cell.input);
-    if (cell.cell_type === 'markdown') parts.push(await markdown(src));
+    if (cell.cell_type === 'markdown') {
+      // 글 칸에 붙여 넣은 그림
+      const html = await markdown(src);
+      parts.push(html.replace(/(<img[^>]+src=")attachment:([^"]+)"/g, (m, head, name) => {
+        const file = cell.attachments?.[name] ?? cell.attachments?.[decodeURI(name)];
+        const type = file && Object.keys(file).find((k) => k.startsWith('image/'));
+        return type ? `${head}data:${type};base64,${join(file[type]).replace(/\s/g, '')}"` : m;
+      }));
+    }
     else if (cell.cell_type === 'code') {
       if (src.trim()) parts.push(`<div class="nb-in"><pre><code>${code(src)}</code></pre></div>`);
       for (const out of cell.outputs ?? []) parts.push(`<div class="nb-out">${output(out)}</div>`);

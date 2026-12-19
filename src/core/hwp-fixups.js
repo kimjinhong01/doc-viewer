@@ -197,7 +197,12 @@ function fixSectionXml(xml, arts) {
       if (range) guide = command.slice(...range);
     }
     if (!guide || !xml.includes(`>${guide}<`)) return field;
-    return field.replaceAll(guide, `${guide.slice(0, -1)}\u200b`);
+    const changed = `${guide.slice(0, -1)}\u200b`;
+    return field.replace(/(name="(Direction|Command)"[^>]*>)([^<]+)/g, (m, head, kind, text) => {
+      if (kind === 'Direction') return text === guide ? head + changed : m;
+      const range = guideRange(text);
+      return range && text.slice(...range) === guide ? head + text.slice(0, range[0]) + changed + text.slice(range[1]) : m;
+    });
   });
   out = out.replace(/<hp:textart\b[\s\S]*?<\/hp:textart>/g, (el) => {
     const attr = (s, k) => new RegExp(`\\b${k}="([^"]*)"`).exec(s)?.[1];
@@ -232,7 +237,7 @@ function fixSectionXml(xml, arts) {
   return out;
 }
 
-const unescapeXml = (s) => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, k) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[k]);
+const unescapeXml = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(lt|gt|quot|apos|amp));/gi, (m, d, h, k) => (k ? ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[k] ?? m : String.fromCodePoint(d ? Number(d) : parseInt(h, 16))));
 
 /* ---------- 그려진 쪽에서 글맵시 자리를 글자로 바꾸기 ---------- */
 

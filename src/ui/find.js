@@ -178,6 +178,7 @@ export function createFind({ scroller, getPage }) {
 
   function close() {
     if (bar.hidden) return false;
+    clearTimeout(timer);
     seq++;
     searching = false;
     bar.hidden = true;
@@ -227,7 +228,9 @@ export function createFind({ scroller, getPage }) {
     close,
     step,
     attach(v) {
+      clearTimeout(timer);
       seq++;
+      searching = false;
       viewer = v;
       texts = [];
       hits = [];

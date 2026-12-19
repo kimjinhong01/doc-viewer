@@ -17,12 +17,9 @@ export default async function openText({ container, bytes, ext }) {
 
   if (ext === 'json' && text.length < 5_000_000) {
     try {
-      text = JSON.stringify(JSON.parse(text), null, 2);
+      text = prettyJson(text);
     } catch {}
   }
-
-  // 웹 화면을 .doc 로 저장한 파일: 태그 대신 글만 보여준다.
-  if (/^(docx?|dot|rtf)$/.test(ext) && /<(html|body|table|p|div)\b/i.test(text.slice(0, 20000))) text = htmlToText(text) || text;
 
   let truncated = false;
   if (text.length > MAX_CHARS) {
@@ -82,14 +79,29 @@ export default async function openText({ container, bytes, ext }) {
   };
 }
 
-function htmlToText(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  for (const el of doc.querySelectorAll('script, style, title, xml')) el.remove();
-  for (const el of doc.querySelectorAll('td, th')) el.append('\t');
-  for (const el of doc.querySelectorAll('br, p, div, tr, li, h1, h2, h3, h4, h5, h6')) el.after('\u0001');
-  return doc.body.textContent
-    .replace(/[ \r\n ]+/g, ' ')
-    .replace(/ *\u0001 */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+// 보기 좋게 줄만 나눈다. 값은 파일에 적힌 글자 그대로 둔다 (큰 수나 1.0 이 다른 값으로 바뀌지 않게)
+function prettyJson(text) {
+  JSON.parse(text); // 올바른 파일인지 확인만
+  const tokens = text.match(/"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g) ?? [];
+  const out = [];
+  let depth = 0;
+  const line = () => out.push('\n', '  '.repeat(depth));
+  tokens.forEach((t, i) => {
+    if (t === '{' || t === '[') {
+      out.push(t);
+      if (/[}\]]/.test(tokens[i + 1]?.[0] ?? '')) return;
+      depth++;
+      line();
+    } else if (t === '}' || t === ']') {
+      if (!/^[{[]$/.test(tokens[i - 1])) {
+        depth--;
+        line();
+      }
+      out.push(t);
+    } else if (t === ',') {
+      out.push(t);
+      line();
+    } else out.push(t === ':' ? ': ' : t);
+  });
+  return out.join('');
 }

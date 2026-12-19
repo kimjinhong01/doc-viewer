@@ -50,7 +50,7 @@ async function readArchive(bytes, name, askPassword, source) {
             throw Object.assign(new Error('cancelled'), { cancelled: true });
           }
         }
-        return unlocked(() => seven('extract', bytes, { password, path: e.name, codepage: 949 }));
+        return unlocked(() => seven('extract', e.single(), { password, ext: 'zip' }));
       },
     }));
   }

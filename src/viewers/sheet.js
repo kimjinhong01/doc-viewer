@@ -2,7 +2,7 @@
 // - .xlsx/.xlsm/.xltx: ExcelJS (글꼴, 채우기, 테두리, 맞춤, 병합, 그림까지 반영)
 // - .xls/.xlsb/.ods/.csv/.tsv: SheetJS (값과 서식 문자열 위주)
 import * as XLSX from 'xlsx';
-import { decodeText } from '../detect.js';
+import { isTextTable, readTextTable } from '../core/text-table.js';
 import { createZoomBox } from '../core/paged.js';
 import { fontKind } from '../core/fonts.js';
 
@@ -574,9 +574,8 @@ async function loadWorkbook(bytes, ext) {
     if (wb?.worksheets.length) return fromExcelJS(wb);
   }
   let wb;
-  if (ext === 'csv' || ext === 'tsv') {
-    const text = decodeText(bytes);
-    wb = XLSX.read(text, { type: 'string', raw: true, FS: ext === 'tsv' ? '\t' : undefined });
+  if (isTextTable(bytes, ext)) {
+    wb = readTextTable(XLSX, bytes, ext).book;
   } else {
     wb = XLSX.read(bytes, { type: 'array', cellStyles: true, cellNF: true });
   }

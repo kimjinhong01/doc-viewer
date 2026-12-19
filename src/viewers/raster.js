@@ -41,6 +41,7 @@ async function tiff(bytes) {
   const buffer = copy(bytes);
   const pages = UTIF.decode(buffer).filter((p) => p.t256 && p.t257 && !(p.t254?.[0] & 1)); // 미리보기용 작은 그림은 뺀다
   return pages.map((page) => {
+    const way = page.t274?.[0] ?? 1; // 찍은 방향
     const w = page.t256[0];
     const h = page.t257[0];
     // 팩스처럼 가로·세로 해상도가 다른 그림은 비율을 맞춘다
@@ -48,17 +49,29 @@ async function tiff(bytes) {
     const yr = page.t283?.[0] || 1;
     const ratio = xr / yr > 0.2 && xr / yr < 5 ? xr / yr : 1;
     return {
-      w,
-      h: h * ratio,
+      ...(way > 4 ? { w: h * ratio, h: w } : { w, h: h * ratio }),
       draw() {
         UTIF.decodeImage(buffer, page);
         const rgba = UTIF.toRGBA8(page);
         const image = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, w * h * 4), w, h);
         delete page.data;
-        return shrink(toCanvas(image));
+        return shrink(upright(toCanvas(image), way));
       },
     };
   });
+}
+
+// EXIF/TIFF 방향 값(1~8)대로 바로 세운다
+function upright(source, way) {
+  if (!(way > 1 && way < 9)) return source;
+  const { width: w, height: h } = source;
+  const canvas = document.createElement('canvas');
+  canvas.width = way > 4 ? h : w;
+  canvas.height = way > 4 ? w : h;
+  const g = canvas.getContext('2d');
+  g.setTransform(...[[1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, w, 0], [-1, 0, 0, -1, w, h], [1, 0, 0, -1, 0, h], [0, 1, 1, 0, 0, 0], [0, 1, -1, 0, h, 0], [0, -1, -1, 0, h, w], [0, -1, 1, 0, 0, w]][way - 1]);
+  g.drawImage(source, 0, 0);
+  return canvas;
 }
 
 async function psd(bytes) {
@@ -126,7 +139,7 @@ export function openPictures({ container, scroller, onPageChange, pages, more })
     draw,
     rotate(deg) {
       turn = (turn + deg + 360) % 360;
-      view.pages.forEach((p, i) => view.updateSize(i, p.h, p.w));
+      view.updateSizes(view.pages.map((p, i) => ({ i, w: p.h, h: p.w })));
       view.refresh();
     },
     ...more,
@@ -146,8 +159,10 @@ async function cameraRaw(bytes, ext) {
     if (ext === 'dng') return tiff(bytes);
     throw fail('미리보기 사진이 들어 있지 않은 카메라 원본 파일이에요.');
   }
-  const source = await createImageBitmap(new Blob([bytes.subarray(best.at)], { type: 'image/jpeg' }), { imageOrientation: 'none' });
-  const image = turned(source, orientationOf(bytes));
+  const turn = orientationOf(bytes);
+  // 원본이 방향을 알려 주면 JPEG 쪽 방향 표시는 지운다 (둘 다 쓰면 두 번 돌아간다)
+  const source = await createImageBitmap(new Blob([turn ? withoutExif(bytes.slice(best.at)) : bytes.subarray(best.at)], { type: 'image/jpeg' }));
+  const image = turned(source, turn);
   return [{ w: image.width, h: image.height, draw: () => shrink(image) }];
 }
 
@@ -168,6 +183,13 @@ function jpegSize(bytes, start) {
     p += 2 + len;
   }
   return null;
+}
+
+function withoutExif(jpeg) {
+  for (let p = 2; p + 4 < jpeg.length && jpeg[p] === 0xff && jpeg[p + 1] !== 0xda; p += 2 + ((jpeg[p + 2] << 8) | jpeg[p + 3])) {
+    if (jpeg[p + 1] === 0xe1) jpeg[p + 1] = 0xec;
+  }
+  return jpeg;
 }
 
 // TIFF 구조(CR2, NEF, ARW, DNG…)의 첫 목록에서 찍은 방향을 읽는다.

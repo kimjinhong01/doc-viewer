@@ -107,6 +107,7 @@ export async function paperFor(workbook, viewer) {
   return {
     sheetName: workbook.sheetNames[sheet],
     pageCount: Math.min(MAX_PAGES, pages.length),
+    note: pages.length > MAX_PAGES ? `모두 ${pages.length.toLocaleString()}쪽이라 앞의 ${MAX_PAGES}쪽까지만 인쇄할 수 있어요.` : '',
     pageSize: () => page,
     async draw(i, widthPx) {
       const { c, r } = pages[i];

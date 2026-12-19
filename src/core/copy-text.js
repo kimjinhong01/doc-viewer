@@ -8,7 +8,8 @@ const paragraphOf = (el) => {
   return '';
 };
 
-export function selectedText(selection) {
+// 글자층의 조각들을 원래 문단 모양의 글로 잇는다
+export function joinText(nodes) {
   let text = '';
   let last = null; // 바로 앞 글자 조각
   const newline = () => {
@@ -33,12 +34,52 @@ export function selectedText(selection) {
       if (node.classList?.contains('find-layer')) newline();
     }
   };
-  for (let i = 0; i < selection.rangeCount; i++) walk(selection.getRangeAt(i).cloneContents());
+  nodes.forEach(walk);
   return text.replace(/\n+$/, '');
 }
 
-export function installCopy() {
+export const selectedText = (selection) => joinText(Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneContents()));
+
+// Ctrl+A 로 고른 문서. 화면에 그려 두지 않은 쪽까지 모두 복사한다.
+let whole = null;
+export function selectAll(viewer) {
+  const root = viewer.textRoot?.() ?? viewer.view?.root;
+  if (!root) return;
+  const doc = root.ownerDocument;
+  if (doc !== document) doc.defaultView.focus();
+  doc.getSelection().selectAllChildren(root);
+  whole = viewer.copyText && viewer.pageCount ? viewer : null;
+}
+
+async function copyWhole(viewer, notify) {
+  const job = (async () => {
+    const pages = [];
+    for (let i = 0; i < viewer.pageCount; i++) pages.push((await viewer.copyText(i).catch(() => '')).replace(/\n+$/, ''));
+    return pages.join('\n');
+  })();
+  try {
+    // 글을 모으는 동안에도 "사용자가 누른 복사"로 인정받도록 약속(Promise)째로 넘긴다
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': job.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+  } catch {
+    await navigator.clipboard.writeText(await job);
+  }
+  notify('문서 전체의 글을 복사했어요.');
+}
+
+export function installCopy(notify) {
+  document.addEventListener('pointerdown', () => (whole = null), true);
+  document.addEventListener('keydown', (e) => {
+    if (!/^(Control|Meta|Shift|a|c|A|C|ㅁ|ㅊ)$/.test(e.key)) whole = null;
+  }, true);
   document.addEventListener('copy', (e) => {
+    if (whole?.view && !whole.view.destroyed && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      copyWhole(whole, notify).catch((err) => {
+        console.warn('copy', err);
+        notify('복사하지 못했어요. 필요한 부분만 끌어서 골라 주세요.');
+      });
+      return;
+    }
     const picked = window.getSelection();
     const at = picked?.anchorNode;
     const el = at?.nodeType === Node.ELEMENT_NODE ? at : at?.parentElement;

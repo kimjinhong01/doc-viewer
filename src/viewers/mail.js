@@ -1,14 +1,44 @@
 // 메일 파일: EML(대부분의 메일 프로그램)과 MSG(아웃룩)
 import { createHtmlFrame } from '../core/html-frame.js';
+import { decodeText } from '../detect.js';
 import { fileIcon, formatSize } from '../ui/format.js';
 
 const WIDTH = 820;
+const unescapeId = (s) => {
+  try {
+    return decodeURIComponent(s.replace(/&amp;/g, '&'));
+  } catch {
+    return s;
+  }
+};
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const person = (p) => (!p ? '' : p.name && p.address && p.name !== p.address ? `${p.name} <${p.address}>` : p.name || p.address || '');
 
+// 문자 방식을 적지 않은 옛 한국 메일(EUC-KR)은 읽기 전에 UTF-8 로 바꿔 준다
+function repairCharset(bytes) {
+  let gap = -1;
+  for (let i = 0; i + 3 < bytes.length && gap < 0; i++) {
+    if (bytes[i] === 10 && bytes[i + 1] === 10) gap = i + 2;
+    else if (bytes[i] === 13 && bytes[i + 1] === 10 && bytes[i + 2] === 13 && bytes[i + 3] === 10) gap = i + 4;
+  }
+  if (gap < 0) gap = bytes.length;
+  const convert = (part) => {
+    const text = decodeText(part);
+    return new TextEncoder().encode(text);
+  };
+  const head = convert(bytes.subarray(0, gap));
+  const body = bytes.subarray(gap);
+  const declared = /charset\s*=/i.test(new TextDecoder('latin1').decode(bytes));
+  const rest = declared ? body : convert(body);
+  const out = new Uint8Array(head.length + rest.length);
+  out.set(head);
+  out.set(rest, head.length);
+  return out;
+}
+
 async function readEml(bytes) {
   const { default: PostalMime } = await import('postal-mime');
-  const m = await PostalMime.parse(bytes, { attachmentEncoding: 'arraybuffer' });
+  const m = await PostalMime.parse(repairCharset(bytes), { attachmentEncoding: 'arraybuffer' });
   if (!m.headers?.length) throw new Error('no headers');
   const people = (list) => (list ?? []).flatMap((p) => p.group ?? [p]).map(person).filter(Boolean).join(', ');
   return {
@@ -61,7 +91,7 @@ export default async function openMail({ container, scroller, bytes, openNested 
   const urls = [];
   const used = new Set();
   const html = (mail.html || '').replace(/cid:([^"'\s)>]+)/gi, (m, id) => {
-    const a = mail.attachments.find((x) => x.cid && (x.cid === id || x.cid === decodeURIComponent(id)));
+    const a = mail.attachments.find((x) => x.cid && (x.cid === id || x.cid.toLowerCase() === unescapeId(id).toLowerCase()));
     if (!a) return m;
     used.add(a);
     if (!a.url) urls.push((a.url = URL.createObjectURL(new Blob([a.data], { type: a.type || 'image/png' }))));

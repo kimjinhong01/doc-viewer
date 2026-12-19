@@ -6,15 +6,15 @@ const fail = (msg) => Object.assign(new Error(msg), { userFacing: true });
 const exact = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 const material = () => new THREE.MeshStandardMaterial({ color: 0xb9c2d3, roughness: 0.65, metalness: 0.05, side: THREE.DoubleSide });
 
-function meshOf(geometry) {
+function meshOf(geometry, points = false) {
   if (!geometry.getAttribute('position')?.count) throw new Error('empty');
-  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+  if (!points && !geometry.getAttribute('normal')) geometry.computeVertexNormals();
   const m = material();
   if (geometry.getAttribute('color')) {
     m.vertexColors = true;
     m.color.set(0xffffff);
   }
-  return geometry.index || geometry.getAttribute('position').count % 3 === 0 ? new THREE.Mesh(geometry, m) : new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.01, vertexColors: m.vertexColors, color: m.color }));
+  return points ? new THREE.Points(geometry, new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: m.vertexColors, color: m.vertexColors ? 0xffffff : 0x5c6b8a })) : new THREE.Mesh(geometry, m);
 }
 
 // 바깥 파일(그림·버퍼)은 이 파일 하나로는 알 수 없다. 요청하지 않고 건너뛴다.
@@ -31,7 +31,8 @@ const LOADERS = {
   },
   async ply(bytes) {
     const { PLYLoader } = await import('three/addons/loaders/PLYLoader.js');
-    return { object: meshOf(new PLYLoader().parse(exact(bytes))), up: 'z' };
+    const geometry = new PLYLoader().parse(exact(bytes));
+    return { object: meshOf(geometry, !geometry.index), up: 'z' }; // 면이 없으면 점 구름
   },
   async obj(bytes) {
     const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');

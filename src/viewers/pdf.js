@@ -1,5 +1,6 @@
-import * as pdfjs from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// legacy 판: 최신 브라우저에만 있는 기능을 채워 넣은 것. 업데이트가 멈춘 휴대폰·아이패드에서도 열린다
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { PagedView, pagedApi } from '../core/paged.js';
 import { openLink } from '../core/links.js';
 
@@ -11,7 +12,7 @@ const MAX_CANVAS_PIXELS = 16_000_000; // iOS Safari 캔버스 한계 근처
 export default async function openPdf({ container, scroller, bytes, onPageChange, askPassword, setStatus }) {
   const assets = new URL('./pdfjs/', document.baseURI).href;
   const task = pdfjs.getDocument({
-    data: bytes,
+    data: bytes.slice(), // 넘겨준 메모리는 비워지므로 사본을 준다 (압축 파일 안의 PDF 를 저장할 때 원본이 필요하다)
     cMapUrl: assets + 'cmaps/',
     cMapPacked: true,
     standardFontDataUrl: assets + 'standard_fonts/',
@@ -113,6 +114,8 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     onPageChange,
     async renderPage(i, el, zoom) {
       const page = await getPage(i + 1);
+      const natural = viewportOf(page, CSS_UNITS);
+      view.updateSize(i, natural.width, natural.height);
       const viewport = viewportOf(page, zoom * CSS_UNITS);
       const canvas = await paint(page, viewport, window.devicePixelRatio || 1);
 
@@ -149,19 +152,31 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
 
   // 쪽마다 크기가 다른 문서를 위해 실제 크기를 뒤에서 채운다.
   (async () => {
+    let found = [];
+    const apply = () => {
+      view.updateSizes(found.map(({ i, page }) => ({ i, w: viewportOf(page, CSS_UNITS).width, h: viewportOf(page, CSS_UNITS).height })));
+      found = [];
+    };
     for (let n = 2; n <= doc.numPages && !view.destroyed; n++) {
       const page = await doc.getPage(n).catch(() => null);
-      if (!page || view.destroyed) continue;
-      const vp = viewportOf(page, CSS_UNITS);
-      view.updateSize(n - 1, vp.width, vp.height);
-      if (n % 50 === 0) await new Promise((r) => setTimeout(r));
+      if (view.destroyed) return;
+      if (page) found.push({ i: n - 1, page });
+      if (n === 10 || n % 100 === 0) {
+        apply();
+        await new Promise((r) => setTimeout(r));
+      }
     }
+    if (!view.destroyed) apply();
   })();
 
   return pagedApi(view, {
     async pageText(i) {
       const { items } = await (await getPage(i + 1)).getTextContent();
       return items.map((t) => t.str ?? '').join('');
+    },
+    async copyText(i) {
+      const { items } = await (await getPage(i + 1)).getTextContent();
+      return items.map((t) => (t.str ?? '') + (t.hasEOL ? '\n' : '')).join('');
     },
     async draw(i, width) {
       const page = await getPage(i + 1);
@@ -181,7 +196,7 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     },
     rotate(deg) {
       turn = (turn + deg + 360) % 360;
-      view.pages.forEach((p, i) => view.updateSize(i, p.h, p.w));
+      view.updateSizes(view.pages.map((p, i) => ({ i, w: p.h, h: p.w })));
       view.refresh();
     },
     destroy() {

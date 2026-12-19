@@ -113,7 +113,10 @@ function createWindow(paths = []) {
     openLink(url);
   });
   win.webContents.on('context-menu', (_e, p) => contextMenu(win, p));
-  win.webContents.on('did-start-loading', () => (ctx.ready = false));
+  // 화면을 새로 읽을 때만 기다린다 (문서를 열 때 생기는 주소 변화나 안쪽 틀은 상관없다)
+  win.webContents.on('did-start-navigation', (e) => {
+    if (e.isMainFrame && !e.isSameDocument) ctx.ready = false;
+  });
 
   win.on('close', () => {
     look.bounds = win.getNormalBounds();

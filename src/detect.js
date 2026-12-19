@@ -1,3 +1,5 @@
+import { isMhtml } from './core/mhtml.js';
+
 // 파일 이름(확장자)과 내용(매직 바이트)으로 어떤 뷰어를 쓸지 결정한다.
 
 const EXT_MAP = {
@@ -22,7 +24,7 @@ const EXT_MAP = {
   zip: 'archive', '7z': 'archive', rar: 'archive', tar: 'archive', gz: 'archive', tgz: 'archive', bz2: 'archive', xz: 'archive', iso: 'archive', cab: 'archive',
   cbz: 'archive', cbr: 'archive', cb7: 'archive', cbt: 'archive',
   eml: 'mail', msg: 'mail',
-  epub: 'epub', md: 'markdown', markdown: 'markdown', html: 'html', htm: 'html', xhtml: 'html', ipynb: 'notebook',
+  epub: 'epub', md: 'markdown', markdown: 'markdown', html: 'html', htm: 'html', xhtml: 'html', mht: 'html', mhtml: 'html', ipynb: 'notebook',
   dxf: 'dxf', dwg: 'dwg',
   stl: 'model', obj: 'model', ply: 'model', glb: 'model', gltf: 'model', '3mf': 'model', fbx: 'model',
   ttf: 'font', otf: 'font', ttc: 'font', otc: 'font', woff: 'font', woff2: 'font',
@@ -167,6 +169,8 @@ function oleRootNames(bytes) {
   return names;
 }
 
+const digit = (b) => b >= 0x30 && b <= 0x39;
+
 function sniff(bytes, byExt) {
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return 'pdf'; // %PDF
   // ZIP 기반: docx/xlsx/pptx/hwpx/ods
@@ -178,13 +182,15 @@ function sniff(bytes, byExt) {
     const names = zipEntryNames(bytes);
     if (!names.length) return null; // 뒷부분이 잘린 파일
     const has = (prefix) => names.some((n) => n.startsWith(prefix));
-    if (has('Contents/') && (has('Contents/section') || has('Contents/content.hpf'))) return 'hwp';
-    if (has('word/')) return 'docx';
-    if (has('xl/')) return names.includes('xl/workbook.bin') ? 'table' : 'sheet';
-    if (has('ppt/')) return 'pptx';
-    if (has('Index/') || names.includes('Index.zip')) return 'iwork';
+    if (names.includes('Contents/content.hpf') || (has('Contents/section') && names.includes('version.xml'))) return 'hwp';
+    // word/ 같은 이름의 폴더가 들어 있을 뿐인 보통 압축 파일과 구별한다
+    const office = names.includes('[Content_Types].xml');
+    if (office && has('word/')) return 'docx';
+    if (office && has('xl/')) return names.includes('xl/workbook.bin') ? 'table' : 'sheet';
+    if (office && has('ppt/')) return 'pptx';
+    if (names.some((n) => /^Index\/.+\.iwa$/.test(n)) || names.includes('Index.zip')) return 'iwork';
     if (names.includes('META-INF/container.xml') && contains(bytes, 'epub+zip', { to: 400 })) return 'epub';
-    if (has('3D/') && names.some((n) => n.endsWith('.model'))) return 'model';
+    if (office && names.some((n) => /^3D\/.*\.model$/i.test(n))) return 'model';
     return 'archive';
   }
   // OLE 복합 문서: hwp / xls / doc / ppt
@@ -207,11 +213,11 @@ function sniff(bytes, byExt) {
   if (startsWith(bytes, [0x38, 0x42, 0x50, 0x53])) return 'raster'; // PSD
   if (startsWith(bytes, [0x37, 0x7a, 0xbc, 0xaf]) || startsWith(bytes, [0x52, 0x61, 0x72, 0x21]) || startsWith(bytes, [0x1f, 0x8b])) return 'archive'; // 7z, rar, gz
   if (startsWith(bytes, [0x67, 0x6c, 0x54, 0x46])) return 'model'; // glTF
-  if (startsWith(bytes, [0x41, 0x43, 0x31, 0x30])) return 'dwg'; // AC10xx
-  if (startsWith(bytes, [0x00, 0x01, 0x00, 0x00, 0x00]) || startsWith(bytes, [0x4f, 0x54, 0x54, 0x4f]) || startsWith(bytes, [0x77, 0x4f, 0x46])) return 'font';
+  if (startsWith(bytes, [0x41, 0x43, 0x31, 0x30]) && digit(bytes[4]) && digit(bytes[5]) && !(bytes[6] >= 0x20)) return 'dwg'; // AC10xx
+  if (startsWith(bytes, [0x00, 0x01, 0x00, 0x00, 0x00]) || startsWith(bytes, [0x4f, 0x54, 0x54, 0x4f]) || startsWith(bytes, [0x77, 0x4f, 0x46, 0x46]) || startsWith(bytes, [0x77, 0x4f, 0x46, 0x32])) return 'font';
   if (startsWith(bytes, [0xd7, 0xcd, 0xc6, 0x9a]) || (startsWith(bytes, [1, 0, 0, 0]) && contains(bytes, ' EMF', { from: 40, to: 44 }))) return 'raster'; // WMF, EMF
-  if (startsWith(bytes, [0x49, 0x44, 0x33]) || startsWith(bytes, [0x66, 0x4c, 0x61, 0x43]) || startsWith(bytes, [0x4f, 0x67, 0x67, 0x53]) || startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return 'media'; // MP3, FLAC, OGG, MKV/WEBM
-  if (contains(bytes, 'ftyp', { to: 12 })) {
+  if ((startsWith(bytes, [0x49, 0x44, 0x33]) && bytes[3] < 0x10) || startsWith(bytes, [0x66, 0x4c, 0x61, 0x43]) || startsWith(bytes, [0x4f, 0x67, 0x67, 0x53]) || startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return 'media'; // MP3, FLAC, OGG, MKV/WEBM
+  if (contains(bytes, 'ftyp', { from: 4, to: 8 })) {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
     if (/^(hei|hev|mif1|msf1)/.test(brand)) return contains(bytes, 'avif', { to: 64 }) ? 'image' : 'raster';
     if (/^avi[fs]/.test(brand)) return 'image';
@@ -220,7 +226,7 @@ function sniff(bytes, byExt) {
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image';
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) return 'image';
   if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) return 'image';
-  if (startsWith(bytes, [0x42, 0x4d])) return 'image';
+  if (startsWith(bytes, [0x42, 0x4d]) && bytes[15] === 0 && bytes[16] === 0 && bytes[17] === 0 && [12, 16, 40, 52, 56, 64, 108, 124].includes(bytes[14])) return 'image'; // BMP
   if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && contains(bytes, 'WEBP', { to: 16 })) return 'image';
   return null;
 }
@@ -238,13 +244,22 @@ export function detectFormat(name, bytes) {
   // 단, 텍스트/엑셀 계열(csv, html로 된 .xls 등)은 매직이 없으므로 확장자를 따른다.
   if (byMagic && byMagic !== byExt) return byMagic;
   // 이름만 문서이고 속은 글자인 파일 (옛 프로그램의 .doc, 웹 화면을 그대로 저장한 .doc 등)
-  if (!byMagic && TEXT_IN_DISGUISE.has(byExt) && bytes.length && looksLikeText(bytes)) return 'text';
+  if (!byMagic && TEXT_IN_DISGUISE.has(byExt) && bytes.length && looksLikeText(bytes)) return isWeb(bytes) ? 'html' : 'text';
+  // 이름만 엑셀이고 속은 글자인 파일 (관공서·쇼핑몰에서 내려받는 .xls 는 웹 표인 경우가 많다)
+  if (!byMagic && byExt === 'sheet' && bytes.length && looksLikeText(bytes)) return 'table';
   if (byExt) return byExt;
-  if (looksLikeText(bytes)) return 'text';
+  if (looksLikeText(bytes)) return isWeb(bytes) ? 'html' : 'text';
   return null;
 }
 
-function looksLikeText(bytes) {
+// 웹 문서이거나, 웹 문서를 그림과 함께 묶은 보관 파일(MHTML)
+function isWeb(bytes) {
+  const head = decodeText(bytes.subarray(0, 8192)).replace(/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*/, '');
+  return /^<(?:!doctype html|html|head|meta|body|style|table|div|h[1-6]|p)\b/i.test(head) || isMhtml(bytes);
+}
+
+export function looksLikeText(bytes) {
+  if (startsWith(bytes, [0xff, 0xfe]) || startsWith(bytes, [0xfe, 0xff])) return bytes.length % 2 === 0; // UTF-16
   const n = Math.min(bytes.length, 4096);
   if (n === 0) return true;
   let bad = 0;
@@ -264,10 +279,23 @@ export function decodeText(bytes) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    try {
-      return new TextDecoder('euc-kr').decode(bytes);
-    } catch {
-      return new TextDecoder('utf-8').decode(bytes);
-    }
+    // 깨진 글자 하나 때문에 문서 전체를 다른 방식으로 읽지 않게, 덜 깨지는 쪽을 고른다
+    const utf8 = new TextDecoder('utf-8').decode(bytes);
+    const korean = new TextDecoder('euc-kr').decode(bytes);
+    return broken(utf8) < broken(korean) ? utf8 : korean;
+  }
+}
+
+export const broken = (s) => s.split('\ufffd').length - 1;
+
+// 웹 문서는 스스로 적어 둔 문자 방식을 먼저 따른다
+export function decodeHtml(bytes) {
+  const text = decodeText(bytes);
+  const charset = /<meta[^>]+charset=["']?([\w-]+)/i.exec(text.slice(0, 4096))?.[1];
+  if (!charset || /utf-?8|utf-?16|euc-kr|ks_c/i.test(charset)) return text;
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return text;
   }
 }

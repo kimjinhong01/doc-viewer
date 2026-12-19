@@ -133,7 +133,9 @@ const recents = () =>
 async function openRecent(key) {
   const found = recent().find((r) => keyOf(r.path) === key);
   const file = found && (await describe(found.path));
-  return file && !file.error ? file : null;
+  if (file && !file.error) return file;
+  // USB·공유 폴더가 잠깐 빠진 것이면 목록에서 지우지 않는다
+  return { missing: true, gone: !found || fs.existsSync(path.dirname(found.path)) };
 }
 
 const forget = (key) => writeJson('recent.json', recent().filter((r) => keyOf(r.path) !== key));

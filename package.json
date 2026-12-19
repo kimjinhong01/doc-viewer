@@ -2,7 +2,7 @@
   "name": "doc-viewer",
   "productName": "문서 뷰어",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "광고 없이 어떤 파일이든 보는 뷰어 (HWP/PDF/Office/사진/압축/메일/전자책/도면/3D)",
   "author": "DocViewer",
   "type": "module",
@@ -26,6 +26,7 @@
     "@discourse/heic": "1.0.0",
     "@fontsource/nanum-myeongjo": "^5.3.0",
     "@fontsource/noto-sans-kr": "^5.3.1",
+    "@formulajs/formulajs": "4.6.1",
     "@noble/hashes": "2.5.0",
     "@rhwp/core": "0.9.2",
     "@silurus/ooxml": "0.91.2",
@@ -82,75 +83,6 @@
       "uninstallDisplayName": "문서 뷰어",
       "artifactName": "DocViewer-Setup-${version}.${ext}",
       "include": "build/installer.nsh"
-    },
-    "fileAssociations": [
-      {
-        "ext": [
-          "hwp",
-          "hwpx",
-          "hwt",
-          "hwtx",
-          "hml"
-        ],
-        "name": "HWP.Document",
-        "description": "한글 문서",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      },
-      {
-        "ext": "pdf",
-        "name": "PDF.Document",
-        "description": "PDF 문서",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      },
-      {
-        "ext": [
-          "docx",
-          "docm",
-          "doc",
-          "rtf",
-          "odt",
-          "dotx",
-          "dot"
-        ],
-        "name": "Word.Document",
-        "description": "워드 문서",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      },
-      {
-        "ext": [
-          "xlsx",
-          "xlsm",
-          "xlsb",
-          "xls",
-          "ods",
-          "csv",
-          "xltx",
-          "tsv"
-        ],
-        "name": "Excel.Sheet",
-        "description": "엑셀 문서",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      },
-      {
-        "ext": [
-          "pptx",
-          "pptm",
-          "ppsx",
-          "ppt",
-          "pps",
-          "odp",
-          "potx",
-          "ppsm"
-        ],
-        "name": "PowerPoint.Show",
-        "description": "파워포인트 문서",
-        "role": "Viewer",
-        "icon": "build/icon.ico"
-      }
-    ]
+    }
   }
 }

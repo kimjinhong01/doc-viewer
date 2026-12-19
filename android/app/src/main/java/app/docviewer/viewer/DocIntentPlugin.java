@@ -69,7 +69,10 @@ public class DocIntentPlugin extends Plugin {
             } else {
                 dir.mkdirs();
             }
-            File out = new File(dir, System.currentTimeMillis() + "_" + name.replaceAll("[\\\\/:*?\"<>|]", "_"));
+            // 저장하는 이름은 영문·숫자만 쓴다 (#, % 가 든 이름은 주소로 바꿀 때 깨지고, 긴 한글 이름은 저장이 안 된다)
+            int dot = name.lastIndexOf('.');
+            String ext = dot < 0 ? "" : name.substring(dot + 1).replaceAll("[^A-Za-z0-9]", "");
+            File out = new File(dir, System.currentTimeMillis() + (ext.isEmpty() || ext.length() > 10 ? "" : "." + ext));
             try (InputStream in = getContext().getContentResolver().openInputStream(uri);
                  OutputStream os = new FileOutputStream(out)) {
                 if (in == null) throw new IllegalStateException("cannot open input stream");

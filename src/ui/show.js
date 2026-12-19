@@ -89,7 +89,8 @@ export function createShow({ getPage, goToPage }) {
     root.hidden = false;
     drawn.clear();
     wake();
-    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+    // 안드로이드 앱 안의 웹 화면은 전체 화면 요청을 곧바로 되돌려 발표가 저절로 닫힌다. 어차피 앱이 화면을 다 쓰고 있다
+    if (!window.Capacitor?.isNativePlatform?.()) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     render();
     return true;
   }
@@ -163,7 +164,7 @@ export function createShow({ getPage, goToPage }) {
         at = order.length - 1;
         render();
       } else if (e.key === 'Escape') close();
-      else return;
+      else if (e.key !== 'F5') return; // F5 는 새로고침되지 않게 막기만 한다
       e.preventDefault();
     },
   };

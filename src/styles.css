@@ -26,7 +26,8 @@
   height: 100%;
   display: block;
 }
-.page.loading::after {
+.dragging-file iframe { pointer-events: none; }
+.page.loading.near::after {
   content: "";
   position: absolute;
   left: 50%; top: 50%;

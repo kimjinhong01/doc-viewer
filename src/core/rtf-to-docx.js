@@ -18,7 +18,7 @@ const SKIP = new Set([
   'datastore', 'latentstyles', 'xmlnstbl', 'mmathPr', 'nonshppict', 'nonesttables', 'shprslt', 'objdata', 'objclass', 'objname',
   'filetbl', 'template', 'userprops', 'docvar', 'fchars', 'lchars', 'pgdsctbl', 'ftnsep', 'ftnsepc', 'ftncn', 'aftnsep', 'aftnsepc',
   'aftncn', 'private', 'passwordhash', 'annotation', 'atnid', 'atnauthor', 'atrfstart', 'atrfend', 'xe', 'tc', 'bkmkend', 'picprop',
-  'blipuid', 'datafield', 'formfield', 'ffdeftext', 'factoidname', 'wgrffmtfilter', 'pnseclvl', 'pn', 'do', 'sp_ignored', 'panose',
+  'blipuid', 'datafield', 'formfield', 'ffdeftext', 'factoidname', 'wgrffmtfilter', 'pnseclvl', 'pn', 'sp_ignored', 'panose',
 ]);
 const SYMBOLS = {
   emdash: '—', endash: '–', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', bullet: '•',
@@ -64,7 +64,8 @@ class Converter {
     this.fonts = new Map();
     this.colors = [];
     this.deff = 0;
-    this.doc = { w: 12240, h: 15840, l: 1800, r: 1800, t: 1440, b: 1440, gutter: 0, header: 720, footer: 720 };
+    // 여백이 안 적힌 파일은 한국어 워드의 기본 여백(위 3cm, 나머지 2.54cm)으로 보인다
+    this.doc = { w: 12240, h: 15840, l: 1440, r: 1440, t: 1701, b: 1440, gutter: 0, header: 720, footer: 720 };
     this.media = [];
     this.rels = [];
     this.notes = [];
@@ -109,6 +110,7 @@ class Converter {
       else if (c === 0x7d) {
         if (!this.stack.length) break;
         this.close();
+        if (!this.stack.length) break; // 문서가 끝났다. 뒤에 붙은 것은 워드도 읽지 않는다
       } else if (c === 0x5c) this.control();
       else if (c === 0x0d || c === 0x0a || c === 0) continue;
       else this.byte(c);
@@ -245,6 +247,7 @@ class Converter {
       return;
     }
     if (s.dest === 'pict') return this.pictWord(w, n);
+    if (s.old && this.oldShapeWord(w, n)) return;
     if (s.shape && this.shapeWord(w, n)) return;
     if (this.docWord(w, n) || this.charWord(w, n) || this.paraWord(w, n) || this.rowWord(w, n)) return;
     if (SYMBOLS[w]) this.text(SYMBOLS[w]);
@@ -318,6 +321,21 @@ class Converter {
         s.shape = shape;
         s.star = false;
         s.onClose = () => this.endShape(shape);
+        return true;
+      }
+      case 'do': {
+        // 워드 6/95 의 도형. 묶음은 바깥 자리를 더해 가며 하나씩 그린다
+        s.old = { shape: null, at: { l: 0, t: 0 }, groups: [], hRel: 'column', vRel: 'paragraph' };
+        const old = s.old;
+        s.star = false;
+        s.onClose = () => this.endOldShape(old);
+        return true;
+      }
+      case 'dptxbxtext': {
+        const shape = s.old?.shape;
+        if (!shape) return false;
+        this.subFlow((blocks) => (shape.text = blocks));
+        this.state.old = null;
         return true;
       }
       case 'shpgrp': {
@@ -403,6 +421,11 @@ class Converter {
       case 'deftab': this.deftab = n || 720; return true;
       case 'paperw': d.w = sec.w = n; return true;
       case 'paperh': d.h = sec.h = n; return true;
+      // 호환 설정: 이 표시가 없으면 워드는 옛 방식으로 배치한다
+      case 'htmautsp': this.htmlSpacing = true; return true;
+      case 'nouicompat': this.mode = 12; return true;
+      case 'jexpand': this.looseSpacing = true; return true;
+      case 'dntblnsbdb': this.plainSpaces = true; return true;
       case 'margl': d.l = sec.l = n; return true;
       case 'margr': d.r = sec.r = n; return true;
       case 'margt': d.t = sec.t = n; return true;
@@ -489,7 +512,7 @@ class Converter {
       case 'outl': c.outl = on(n); return true;
       case 'embo': c.embo = on(n); return true;
       case 'impr': c.impr = on(n); return true;
-      case 'v': c.v = on(n); return true;
+      case 'v': case 'deleted': c.v = on(n); return true; // 변경 내용 추적에서 지운 글은 감춘다
       case 'cf': c.cf = n; return true;
       case 'cb': case 'chcbpat': c.cb = n; return true;
       case 'highlight': c.hl = n; return true;
@@ -826,6 +849,52 @@ class Converter {
     return true;
   }
 
+  oldShapeWord(w, n) {
+    const old = this.state.old;
+    const type = { dprect: 1, dpellipse: 3, dpline: 20, dptxbx: 202, dppolyline: 0, dparc: 0, dpcallout: 0 }[w];
+    if (w === 'dobxpage' || w === 'dobxmargin' || w === 'dobxcolumn') old.hRel = w.slice(4);
+    else if (w === 'dobypage' || w === 'dobymargin') old.vRel = w.slice(4);
+    else if (w === 'dobypara') old.vRel = 'paragraph';
+    else if (w === 'dodhgt') old.z = n;
+    else if (w === 'dpgroup') {
+      this.endOldShape(old);
+      old.groups.push(null);
+    } else if (w === 'dpendgroup') {
+      this.endOldShape(old);
+      old.groups.pop();
+    } else if (type !== undefined) {
+      // 글상자는 안에 네모를 또 적기도 한다
+      if (old.shape?.type === 202 && type === 1 && old.shape.w === undefined) return true;
+      this.endOldShape(old);
+      old.shape = { type, props: {} };
+    } else if (w === 'dpx' || w === 'dpy') {
+      const k = w === 'dpx' ? 'l' : 't';
+      const group = old.groups.length - 1;
+      if (old.shape) old.shape[k] = n;
+      else if (group >= 0) (old.groups[group] ??= { l: 0, t: 0 })[k] = n;
+    } else if (!old.shape) return /^(?:do|dp)/.test(w);
+    else if (w === 'dpxsize') old.shape.w = n;
+    else if (w === 'dpysize') old.shape.h = n;
+    else if (w === 'dproundr') old.shape.type = 2;
+    else if (w === 'dpfillpat') old.shape.props.fFilled = n ? '1' : '0';
+    else if (w === 'dplinehollow') old.shape.props.fLine = '0';
+    else if (w === 'dplinew') old.shape.props.lineWidth = n * EMU;
+    else if (/^dp(?:line|fillbg)c[rgb]$/.test(w)) {
+      const k = w.startsWith('dpline') ? 'lineColor' : 'fillColor';
+      old.shape.props[k] = (old.shape.props[k] ?? 0) | ((n & 255) << { r: 0, g: 8, b: 16 }[w.at(-1)]);
+    } else return /^(?:do|dp)/.test(w);
+    return true;
+  }
+
+  endOldShape(old) {
+    const sh = old.shape;
+    old.shape = null;
+    if (!sh || (!sh.type && !sh.text)) return;
+    const l = old.groups.reduce((sum, g) => sum + (g?.l ?? 0), sh.l ?? 0);
+    const t = old.groups.reduce((sum, g) => sum + (g?.t ?? 0), sh.t ?? 0);
+    this.endShape({ props: { ...sh.props, shapeType: sh.type || 1 }, text: sh.text, l, t, r: l + (sh.w ?? NaN), b: t + (sh.h ?? NaN), hRel: old.hRel, vRel: old.vRel });
+  }
+
   // 묶인 도형은 묶음 안의 좌표로 적혀 있으므로 바깥 좌표로 바꾼다
   bounds(sh) {
     const g = sh.group;
@@ -903,14 +972,21 @@ class Converter {
   }
 
   fontName(n) {
-    return this.fonts.get(n)?.name.replace(/^@/, '').trim();
+    // 'Tahoma CE', 'Arial (Arabic)' 처럼 지역 표시가 붙은 이름은 같은 글꼴이다
+    return this.fonts.get(n)?.name.replace(/^@/, '').trim().replace(/ (?:CE|Cyr|Greek|Tur|Baltic|\((?:Hebrew|Arabic|Vietnamese|Thai)\))$/, '');
+  }
+
+  /** 한글·한자에 쓸 글꼴. 영어 글꼴만 적혀 있으면 워드는 맑은 고딕으로 대신한다. */
+  asianFont(n) {
+    const font = this.fonts.get(n);
+    return font && (ASIAN_CHARSET.has(font.charset) || /[^\x00-\u024f]/.test(font.name)) ? this.fontName(n) : '맑은 고딕';
   }
 
   rPr(c, sup) {
     if (!c) c = newChar();
     const base = c.f ?? this.deff;
     const ascii = this.fontName(c.fonts.loch ?? c.fonts.hich ?? base);
-    const ea = this.fontName(c.fonts.dbch ?? (c.f ?? this.deffEa ?? this.deff));
+    const ea = this.asianFont(c.fonts.dbch ?? (c.f ?? this.deffEa ?? this.deff));
     let x = '<w:rPr>';
     if (ascii || ea) x += `<w:rFonts${ascii ? ` w:ascii="${esc(ascii)}" w:hAnsi="${esc(ascii)}"` : ''}${ea ? ` w:eastAsia="${esc(ea)}"` : ''}/>`;
     const flag = (k, tag) => (c[k] ? `<w:${tag}/>` : '');
@@ -979,7 +1055,7 @@ class Converter {
 
   pPr(p, mark, sect) {
     let x = `<w:pPr><w:pStyle w:val="s${p.style ?? 0}"/>`;
-    if (p.keepn) x += '<w:keepNext/>';
+    x += p.keepn ? '<w:keepNext/>' : '<w:keepNext w:val="0"/>'; // 적지 않으면 엔진이 개요 수준이 있는 문단을 모두 묶는다
     if (p.keep) x += '<w:keepLines/>';
     if (p.pagebb) x += '<w:pageBreakBefore/>';
     const f = p.frame;
@@ -1133,9 +1209,9 @@ class Converter {
     for (const m of this.media) zip.file(`word/media/${m.name}`, m.data);
 
     const ascii = esc(this.fontName(this.deff) ?? 'Times New Roman');
-    const ea = esc(this.fontName(this.deffEa ?? this.deff) ?? ascii);
+    const ea = esc(this.asianFont(this.deffEa ?? this.deff));
     zip.file('word/styles.xml', `${head}<w:styles xmlns:w="${NS.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${ascii}" w:hAnsi="${ascii}" w:eastAsia="${ea}"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>${[...this.styles].map((n) => `<w:style w:type="paragraph"${n ? '' : ' w:default="1"'} w:styleId="s${n}"><w:name w:val="${n ? `rtf ${n}` : 'Normal'}"/></w:style>`).join('')}</w:styles>`);
-    zip.file('word/settings.xml', `${head}<w:settings xmlns:w="${NS.w}"><w:defaultTabStop w:val="${this.deftab}"/>${this.evenOdd ? '<w:evenAndOddHeaders/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
+    zip.file('word/settings.xml', `${head}<w:settings xmlns:w="${NS.w}"><w:defaultTabStop w:val="${this.deftab}"/>${this.evenOdd ? '<w:evenAndOddHeaders/>' : ''}${this.looseSpacing ? '' : '<w:characterSpacingControl w:val="compressPunctuation"/>'}<w:compat>${this.htmlSpacing ? '' : '<w:doNotUseHTMLParagraphAutoSpacing/>'}${this.plainSpaces ? '' : '<w:balanceSingleByteDoubleByteWidth/>'}<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${this.mode ?? 11}"/></w:compat></w:settings>`);
     const rel = (id, type, target) => `<Relationship Id="${id}" Type="${NS.r}/${type}" Target="${target}"/>`;
     zip.file('word/_rels/document.xml.rels', relsXml(rel('rIdStyles', 'styles', 'styles.xml') + rel('rIdSettings', 'settings', 'settings.xml') + (notesXml ? rel('rIdNotes', 'footnotes', 'footnotes.xml') : '') + this.parts.map((p) => rel(p.id, p.kind, p.name)).join('')));
     zip.file('_rels/.rels', `${head}<Relationships xmlns="${NS.rel}">${rel('rId1', 'officeDocument', 'word/document.xml')}</Relationships>`);
@@ -1150,6 +1226,8 @@ class Converter {
     return zip.generateAsync({ type: 'uint8array' });
   }
 }
+
+const ASIAN_CHARSET = new Set([128, 129, 130, 134, 136]);
 
 const NS = {
   w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',

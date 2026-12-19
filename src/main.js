@@ -1,8 +1,9 @@
-import { installCopy } from './core/copy-text.js';
+import { installCopy, selectAll } from './core/copy-text.js';
 import './ui/theme.js';
 import './ui.css';
 import './styles.css';
 import { connectKnownFonts } from './core/local-fonts.js';
+import { useTrueWidths } from './core/true-widths.js';
 import { fromBytes, fromFile, fromUrl, keyOf } from './core/source.js';
 import { ACCEPT, BADGE, detectFormat, extOf, formatOf } from './detect.js';
 import { createFind } from './ui/find.js';
@@ -14,6 +15,8 @@ import { createRecentList, fromDesktop, recents } from './ui/recent.js';
 import { places, settings } from './ui/settings.js';
 import { createShow } from './ui/show.js';
 import { currentTheme, setTheme, themeChoice } from './ui/theme.js';
+
+useTrueWidths();
 
 // 문서용 대체 글꼴 목록 (public/fonts). 첫 화면을 막지 않도록 시작 후에 붙인다.
 document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './fonts/fonts.css' }));
@@ -79,6 +82,13 @@ const ZOOM_MIN = 0.05;
 const ZOOM_MAX = 6;
 const MAX_BYTES = 1.9 * 1024 ** 3; // 브라우저가 한 번에 읽을 수 있는 크기
 
+// 파일을 고르거나 넘겨받는 중. 이때 새 버전으로 바꿔 끼우면 고른 파일을 잃는다
+let receiving = 0;
+let picking = false;
+// 앱의 조각(형식별 엔진)을 받지 못했다: 인터넷이 없거나, 그사이 새 버전이 올라와 옛 조각이 사라진 것
+let pieceMissing = false;
+window.addEventListener('vite:preloadError', () => (pieceMissing = true));
+
 const state = {
   viewer: null,
   source: null, // 지금 열린(또는 여는 중인, 실패한) 파일
@@ -117,6 +127,8 @@ async function openSource(source, { stack = [] } = {}) {
   closeDocument();
   state.source = source;
   state.stack = stack;
+  state.format = null;
+  pieceMissing = false;
   els.welcome.hidden = true;
   setTitle(source.name, formatOf(source.name));
   refreshTools();
@@ -142,6 +154,7 @@ async function openSource(source, { stack = [] } = {}) {
     setTitle(source.name, format);
 
     await connectKnownFonts();
+    if (!alive()) return;
     let viewer = null;
     let firstError = null;
     for (const open of engines[format]) {
@@ -161,7 +174,10 @@ async function openSource(source, { stack = [] } = {}) {
           onPageChange: (i) => alive() && updatePage(i),
           onLayoutChange: () => alive() && applyZoom(),
           onZoomChange: (z) => alive() && zoomChangedInside(z),
-          askPassword,
+          askPassword: async (retry) => {
+            const password = alive() ? await askPassword(retry) : null;
+            return alive() ? password : null;
+          },
           setStatus: (msg) => alive() && showStatus(msg),
         });
         if (alive() && isBlank(viewer, container)) throw new Error('nothing rendered');
@@ -201,6 +217,7 @@ async function openSource(source, { stack = [] } = {}) {
     els.viewport.focus({ preventScroll: true });
     hideStatus();
     resumePlace(source, viewer);
+    if (viewer.notice) toast(viewer.notice);
     if (viewer.hint && !settings.get(`hint-${format}`)) {
       settings.set(`hint-${format}`, true);
       toast(viewer.hint);
@@ -216,7 +233,13 @@ async function openSource(source, { stack = [] } = {}) {
       return;
     }
     console.error(err);
+    if (pieceMissing || /dynamically imported module|importing a module script/i.test(String(err?.message))) {
+      err = navigator.onLine
+        ? Object.assign(userError('앱이 새 버전으로 바뀌었어요', '아래 버튼을 눌러 새로 불러온 뒤 파일을 다시 열어 주세요.'), { reload: true })
+        : userError('인터넷 연결이 한 번 필요해요', '이런 파일을 여는 기능을 아직 받아 두지 않았어요. 인터넷에 연결한 뒤 다시 열어 주세요. 한 번 받으면 다음부터는 인터넷 없이도 열려요.');
+    }
     showError(err);
+    loadNeighbors(source, state.format ?? formatOf(source.name));
   }
 }
 
@@ -265,6 +288,7 @@ function leave() {
   syncHistory();
   recentList.refresh();
   els.viewport.scrollTo(0, 0);
+  setTimeout(updateApp, 400);
 }
 
 // 엔진이 오류 없이 끝났는데 아무것도 그리지 않은 경우를 잡는다. (빈 화면 대신 안내를 띄우려고)
@@ -316,8 +340,8 @@ function showError(err) {
   detail.textContent = err?.userFacing ? err.message : '파일이 손상됐거나 아직 지원하지 않는 구성이에요.';
   const button = document.createElement('button');
   button.className = 'btn-primary';
-  button.textContent = state.stack.length ? '목록으로 돌아가기' : '다른 파일 열기';
-  button.addEventListener('click', () => (state.stack.length ? leave() : pickFile()));
+  button.textContent = err?.reload ? '새로 불러오기' : state.stack.length ? '목록으로 돌아가기' : '다른 파일 열기';
+  button.addEventListener('click', () => (err?.reload ? location.reload() : state.stack.length ? leave() : pickFile()));
   box.append(fileIcon(state.source?.name ?? ''), title, detail, button);
   els.host.replaceChildren(box);
   els.welcome.hidden = true;
@@ -347,11 +371,19 @@ async function toSource(file, handle) {
   return source;
 }
 
-const openFiles = async (files) => openSources(await Promise.all([...files].map((f) => toSource(f))));
+async function openFiles(files) {
+  receiving++;
+  try {
+    openSources(await Promise.all([...files].map((f) => toSource(f))));
+  } finally {
+    receiving--;
+  }
+}
 
 async function pickFile() {
   // 크롬·엣지: 최근 파일에서 다시 열 수 있는 방식으로 고른다
   if (window.showOpenFilePicker && !window.desktop && !isMobileDevice) {
+    receiving++;
     try {
       const handles = await window.showOpenFilePicker({ multiple: true });
       openSources(await Promise.all(handles.map(async (h) => toSource(await h.getFile(), h))));
@@ -359,8 +391,11 @@ async function pickFile() {
     } catch (err) {
       if (err?.name === 'AbortError') return;
       console.warn(err);
+    } finally {
+      receiving--;
     }
   }
+  picking = true;
   els.fileInput.value = '';
   els.fileInput.click();
 }
@@ -375,6 +410,7 @@ async function openRecent(entry) {
   } catch (err) {
     if (err?.cancelled) return;
     console.warn(err);
+    if (err?.unplugged) return toast('파일이 있던 드라이브나 폴더가 연결돼 있지 않아요. 연결한 뒤 다시 눌러 주세요.');
     toast('파일을 다시 열지 못했어요. 열기를 눌러 골라 주세요.');
   }
 }
@@ -554,8 +590,10 @@ function rotate() {
   if (!v?.rotate) return;
   v.rotate(90);
   state.zoomMode = state.zoomMode === 'manual' ? 'auto' : state.zoomMode;
+  const at = state.page;
   state.zoom = 0;
   applyZoom();
+  if (v.pageCount > 1) goToPage(at); // 쪽 높이가 모두 바뀌었으니 보던 쪽으로 되돌린다
   panel.rebuild();
 }
 
@@ -763,7 +801,11 @@ function askPassword(retry) {
 // 휴대폰의 파일 선택 화면은 .hwp 같은 확장자를 몰라서 필터를 걸면 한글 파일이 회색으로 막힌다.
 // 그래서 PC 에서만 형식 필터를 건다.
 els.fileInput.accept = isMobileDevice ? '' : ACCEPT;
-els.fileInput.addEventListener('change', () => openFiles(els.fileInput.files));
+els.fileInput.addEventListener('change', () => {
+  picking = false;
+  openFiles(els.fileInput.files);
+});
+els.fileInput.addEventListener('cancel', () => (picking = false));
 const onClick = {
   'btn-open': pickFile,
   'btn-open-big': pickFile,
@@ -817,6 +859,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && !e.altKey) {
     if (key === 'o') done(pickFile);
     else if (key === 'f') find.available() && done(find.open);
+    else if (key === 'a' && !typing && state.viewer && !state.viewer.find) done(() => selectAll(state.viewer));
     else if (key === 'p') done(() => (printer.available() ? printer.print() : state.viewer && toast('이 형식은 인쇄할 수 없어요.')));
     else if (key === 'g') find.isOpen && done(() => find.step(e.shiftKey ? -1 : 1));
     else if (key === 'n' && window.desktop) done(() => window.desktop.newWindow());
@@ -835,13 +878,14 @@ document.addEventListener('keydown', (e) => {
     if (state.stack.length) done(leave);
     return;
   }
-  if (typing || e.altKey || !state.viewer) return;
-  if (key === 'r' || e.code === 'KeyR') return state.viewer.rotate && done(rotate);
+  if (typing || e.altKey || !state.source) return;
+  const v = state.viewer; // 열지 못한 파일이면 없다. 그래도 앞뒤 파일로는 넘어갈 수 있게 한다
+  if (key === 'r' || e.code === 'KeyR') return v?.rotate && done(rotate);
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  if (e.target instanceof HTMLMediaElement || state.viewer.find) return; // 재생 위치 이동, 엑셀 셀 이동
-  if (els.viewport.scrollWidth > els.viewport.clientWidth + 1) return; // 옆으로 넘치면 원래대로 스크롤
+  if (e.target instanceof HTMLMediaElement || v?.find) return; // 재생 위치 이동, 엑셀 셀 이동
+  if (v && els.viewport.scrollWidth > els.viewport.clientWidth + 1) return; // 옆으로 넘치면 원래대로 스크롤
   const dir = e.key === 'ArrowRight' ? 1 : -1;
-  if (state.viewer.pageCount > 1) done(() => goToPage(state.page + dir));
+  if (v?.pageCount > 1) done(() => goToPage(state.page + dir));
   else if (dir > 0 ? state.neighbors.next : state.neighbors.prev) done(() => openNeighbor(dir));
 });
 
@@ -914,12 +958,12 @@ els.viewport.addEventListener(
     const dy = t.clientY - start.y;
     const quick = e.timeStamp - start.time < 500;
     const still = vp.scrollWidth <= vp.clientWidth + 1;
-    if (quick && still && Math.abs(dx) > 60 && Math.abs(dy) < 40 && (state.neighbors.prev || state.neighbors.next) && VISUAL.has(state.format)) {
+    if (quick && still && Math.abs(dx) > 60 && Math.abs(dy) < 40 && (state.neighbors.prev || state.neighbors.next) && VISUAL.has(state.format ?? formatOf(state.source?.name))) {
       openNeighbor(dx < 0 ? 1 : -1);
       lastTap = null;
       return;
     }
-    if (!quick || Math.hypot(dx, dy) > 12 || !zoomable() || state.viewer.find || e.target.closest?.('a, button, input, video')) {
+    if (!quick || Math.hypot(dx, dy) > 12 || !zoomable() || state.viewer?.find || (e.over ?? e.target).closest?.('a, button, input, video')) {
       lastTap = null;
       return;
     }
@@ -948,6 +992,7 @@ new ResizeObserver(() => {
   window.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    document.documentElement.classList.add('dragging-file');
     if (depth++ === 0) {
       els.dropOverlay.hidden = !state.source;
       els.dropCard.classList.add('dragging');
@@ -958,9 +1003,11 @@ new ResizeObserver(() => {
   });
   const reset = () => {
     depth = 0;
+    document.documentElement.classList.remove('dragging-file');
     els.dropOverlay.hidden = true;
     els.dropCard.classList.remove('dragging');
   };
+  window.addEventListener('drag-check', () => depth === 0 && reset()); // 웹 문서 틀 위로만 스쳐 지나간 경우
   window.addEventListener('dragleave', (e) => {
     if (hasFiles(e) && --depth <= 0) reset();
   });
@@ -976,7 +1023,12 @@ new ResizeObserver(() => {
     }));
     const files = picked.filter((p) => p.file && !p.folder);
     if (!files.length) return toast('폴더는 열 수 없어요. 안에 있는 파일을 놓아 주세요.');
-    openSources(await Promise.all(files.map(async (p) => toSource(p.file, await p.handle))));
+    receiving++;
+    try {
+      openSources(await Promise.all(files.map(async (p) => toSource(p.file, await p.handle))));
+    } finally {
+      receiving--;
+    }
   });
 })();
 
@@ -986,6 +1038,9 @@ els.viewport.addEventListener('dragstart', (e) => {
 });
 
 /* ───────────────────────── 외부에서 파일 받기 ───────────────────────── */
+
+refreshTools();
+recentList.refresh();
 
 // 윈도우 앱: "연결 프로그램"으로 연 파일
 if (window.desktop) {
@@ -1002,7 +1057,12 @@ if (window.desktop) {
 if ('launchQueue' in window) {
   window.launchQueue.setConsumer(async (params) => {
     if (!params.files?.length) return;
-    openSources(await Promise.all(params.files.map(async (h) => toSource(await h.getFile(), h))));
+    receiving++;
+    try {
+      openSources(await Promise.all(params.files.map(async (h) => toSource(await h.getFile(), h))));
+    } finally {
+      receiving--;
+    }
   });
 }
 
@@ -1011,6 +1071,7 @@ if ('launchQueue' in window) {
   const url = new URL(location.href);
   if (!url.searchParams.has('shared') || !('caches' in window)) return;
   history.replaceState(null, '', url.pathname);
+  receiving++;
   try {
     const cache = await caches.open('shared-files');
     const res = await cache.match('shared-file');
@@ -1021,6 +1082,8 @@ if ('launchQueue' in window) {
     openSource(await toSource(file));
   } catch (err) {
     console.error(err);
+  } finally {
+    receiving--;
   }
 })();
 
@@ -1051,30 +1114,38 @@ if (isNative) {
 }
 
 // 오프라인 사용을 위한 서비스 워커 (웹 배포 시에만, 설치형 앱은 파일이 앱 안에 있어 불필요)
+// 새 버전은 첫 화면에서 쉬고 있을 때만 바꿔 끼운다. 문서를 보는 중이면 첫 화면으로 돌아올 때까지 미룬다.
+let updateApp = () => {};
 if ('serviceWorker' in navigator && location.protocol === 'https:' && import.meta.env.PROD && !isNative && !window.desktop) {
+  const sw = navigator.serviceWorker;
+  const updating = !!sw.controller; // 처음 설치될 때는 새로고침할 필요가 없다
+  let reg = null;
+  let changed = false; // 새 버전이 이미 자리를 잡았다 (이 화면은 아직 옛 코드)
+  updateApp = () => {
+    const idle = !state.source && !receiving && !picking && !document.querySelector('dialog[open]');
+    if (!updating || !idle) return;
+    if (changed) location.reload();
+    else reg?.waiting?.postMessage('use-new-version');
+  };
+  sw.addEventListener('controllerchange', () => {
+    changed = true;
+    updateApp();
+  });
+  const follow = (worker) => worker?.addEventListener('statechange', () => worker.state === 'installed' && updateApp());
   window.addEventListener('load', () => {
-    const updating = !!navigator.serviceWorker.controller; // 처음 설치될 때는 새로고침할 필요가 없다
-    const idle = () => !state.source;
-    navigator.serviceWorker
-      .register('./sw.js', { scope: './' })
-      .then((reg) => {
-        const use = () => updating && idle() && reg.waiting?.postMessage('use-new-version');
-        use();
-        reg.addEventListener('updatefound', () => {
-          const worker = reg.installing;
-          worker?.addEventListener('statechange', () => worker.state === 'installed' && use());
-        });
+    sw.register('./sw.js', { scope: './' })
+      .then((r) => {
+        reg = r;
+        follow(r.installing); // 등록하자마자 이미 받는 중일 수 있다
+        r.addEventListener('updatefound', () => follow(r.installing));
+        updateApp();
       })
       .catch((e) => console.warn('SW', e));
-    navigator.serviceWorker.addEventListener('controllerchange', () => updating && idle() && location.reload());
   });
 }
-
-refreshTools();
-recentList.refresh();
 
 // 개발/테스트용: 콘솔이나 자동화에서 파일을 직접 열 수 있게 노출
 window.__openDocument = (name, bytes) => openSource(fromBytes(name, bytes));
 if (import.meta.env.DEV) window.__state = state;
 
-installCopy();
+installCopy(toast);

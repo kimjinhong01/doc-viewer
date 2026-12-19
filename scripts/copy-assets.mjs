@@ -62,7 +62,7 @@ const modules = join(root, 'node_modules');
   const PACKAGES = [
     '@rhwp/core', '@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument', 'pdfjs-dist', 'three', '7z-wasm',
     '@discourse/heic', 'markdown-it', 'highlight.js', 'postal-mime', 'cfb', 'jszip', 'pako', 'ag-psd', 'utif2', 'docx-preview', 'exceljs', 'xlsx',
-    'office-crypto', '@noble/hashes', '@aiden0z/pptx-renderer', '@capacitor/core', '@fontsource/nanum-myeongjo', '@fontsource/noto-sans-kr',
+    'office-crypto', '@noble/hashes', '@formulajs/formulajs', 'jstat', 'bessel', '@aiden0z/pptx-renderer', '@capacitor/core', '@fontsource/nanum-myeongjo', '@fontsource/noto-sans-kr',
   ];
   const line = '='.repeat(72);
   let text = '문서 뷰어에 들어 있는 오픈소스\n\n';

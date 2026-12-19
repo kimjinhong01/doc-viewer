@@ -22,6 +22,7 @@ export class PagedView {
     this.zoom = 1;
     this.current = 0;
     this.near = new Set();
+    this.pinned = null; // 쪽 번호로 옮겨 간 직후: 스크롤이 끝에 닿아 그 쪽이 위로 오지 못해도 그 쪽을 보는 중으로 친다
     this.active = 0;
     this.maxActive = 2;
     this.destroyed = false;
@@ -88,12 +89,39 @@ export class PagedView {
     p.el.style.width = `${Math.round(w * this.zoom)}px`;
     p.el.style.height = `${Math.round(h * this.zoom)}px`;
     // 보고 있는 곳보다 위쪽의 크기가 바뀌면 화면이 밀리지 않게 그만큼 따라간다
-    if (above) this.scroller.scrollTop += p.el.offsetHeight - before;
+    if (above) this.scrollBy(p.el.offsetHeight - before);
     this.schedule();
+  }
+
+  // 여러 쪽의 크기를 한꺼번에 바꾼다 (쪽마다 따로 하면 수천 쪽 문서에서 배치 계산이 너무 많아진다)
+  updateSizes(list) {
+    const changed = list.filter(({ i, w, h }) => this.pages[i] && (this.pages[i].w !== w || this.pages[i].h !== h));
+    if (!changed.length) return;
+    const anchor = this.anchorAt(0, 0);
+    for (const { i, w, h } of changed) {
+      const p = this.pages[i];
+      p.w = w;
+      p.h = h;
+      p.el.style.width = `${Math.round(w * this.zoom)}px`;
+      p.el.style.height = `${Math.round(h * this.zoom)}px`;
+    }
+    const from = this.scroller.scrollTop;
+    const left = this.scroller.scrollLeft;
+    if (anchor && from > 0) this.restoreAnchor(anchor, 0, 0);
+    this.scroller.scrollLeft = left;
+    if (this.pinned) this.pinned.top += this.scroller.scrollTop - from;
+    this.schedule();
+  }
+
+  scrollBy(dy) {
+    const from = this.scroller.scrollTop;
+    this.scroller.scrollTop += dy;
+    if (this.pinned) this.pinned.top += this.scroller.scrollTop - from;
   }
 
   // 그려 둔 쪽을 모두 버리고 다시 그린다 (돌리기 등)
   refresh() {
+    this.epoch = (this.epoch ?? 0) + 1; // 지금 그리는 중인 것은 옛 모습이니 끝나도 다시 그린다
     for (const p of this.pages) p.renderedZoom = 0;
     this.schedule();
   }
@@ -157,8 +185,17 @@ export class PagedView {
     }
     const next = new Set();
     for (let i = lo; i < n && top(i) <= to; i++) next.add(i);
-    for (const i of this.near) if (!next.has(i)) this.release(i);
+    for (const i of this.near) {
+      if (next.has(i)) continue;
+      this.pages[i].el.classList.remove('near');
+      this.release(i);
+    }
+    const fresh = [...next].filter((i) => !this.near.has(i));
     this.near = next;
+    for (const i of fresh) {
+      this.pages[i].el.classList.add('near');
+      if (this.pages[i].renderedZoom) this.rendered?.(i, this.pages[i].el); // 이미 그려 둔 쪽이 다시 가까워진 경우 (찾기 표시)
+    }
     this.pump();
   }
 
@@ -190,6 +227,7 @@ export class PagedView {
   async run(i) {
     const p = this.pages[i];
     const zoom = this.zoom;
+    const epoch = this.epoch;
     p.busy = true;
     this.active++;
     try {
@@ -212,7 +250,8 @@ export class PagedView {
       p.busy = false;
       this.active--;
     }
-    if (!this.near.has(i)) this.release(i);
+    if (epoch !== this.epoch) p.renderedZoom = 0;
+    else if (!this.near.has(i)) this.release(i);
     this.pump();
   }
 
@@ -222,7 +261,11 @@ export class PagedView {
 
   updateCurrent() {
     if (!this.pages.length) return;
-    const line = this.scroller.scrollTop + this.scroller.clientHeight * 0.35;
+    if (this.pinned) {
+      if (Math.abs(this.scroller.scrollTop - this.pinned.top) < 2) return;
+      this.pinned = null;
+    }
+    const line = this.scroller.scrollTop + readingLine(this.scroller);
     const base = this.rootTop();
     let lo = 0;
     let hi = this.pages.length - 1;
@@ -243,6 +286,7 @@ export class PagedView {
       this.onPageChange?.(i);
     }
     this.scroller.scrollTop = this.pageTop(i) + this.pages[i].el.offsetHeight * fraction - (fraction ? 0 : 10);
+    this.pinned = { top: this.scroller.scrollTop };
     this.schedule();
   }
 
@@ -258,16 +302,22 @@ export class PagedView {
   }
 }
 
+// 읽는 중으로 칠 높이: 화면의 35%. 맨 위에서는 작은 쪽이 여러 개 보여도 첫 쪽으로 친다
+const readingLine = (scroller) => Math.min(scroller.clientHeight * 0.35, 20 + scroller.scrollTop);
+
 // HTML 기반 문서(워드/파워포인트/텍스트 등)에서 현재 쪽 추적
 export function trackPages(scroller, getElements, onPageChange) {
   let current = -1;
   let raf = 0;
+  let pinned = null;
   const update = () => {
     raf = 0;
     const els = getElements();
     if (!els.length) return;
+    if (pinned !== null && Math.abs(scroller.scrollTop - pinned) < 2) return;
+    pinned = null;
     const top = scroller.getBoundingClientRect().top;
-    const line = scroller.clientHeight * 0.35;
+    const line = readingLine(scroller);
     let idx = 0;
     for (let i = 0; i < els.length; i++) {
       if (els[i].getBoundingClientRect().top - top <= line) idx = i;
@@ -291,6 +341,11 @@ export function trackPages(scroller, getElements, onPageChange) {
       if (!el) return;
       const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
       scroller.scrollTop = top - 10;
+      pinned = scroller.scrollTop;
+      if (current !== i) {
+        current = i;
+        onPageChange?.(i);
+      }
     },
     destroy() {
       cancelAnimationFrame(raf);

@@ -1,5 +1,9 @@
 // 워드·엑셀·파워포인트(신형/구형)와 오픈도큐먼트 뷰어.
 // @silurus/ooxml: Rust/WASM 해석기 + 캔버스 렌더러. 쪽 나눔, 차트, 조건부 서식, 암호 해제까지 한다.
+import { joinText } from '../core/copy-text.js';
+import { fixDocx } from '../core/docx-fixups.js';
+import { resolveStyleRefs } from '../core/docx-styleref.js';
+import '../core/hangul-wrap.js';
 import { PagedView, pagedApi } from '../core/paged.js';
 import { openLink as openUrl } from '../core/links.js';
 import { officeFonts } from '../core/office-fonts.js';
@@ -75,7 +79,7 @@ function openLink(target, goInternal) {
 }
 
 // 캔버스로 그린 쪽들을 세로로 이어 보여 준다. 글자 선택용 투명 글자층을 위에 얹는다.
-function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer, onDestroy, more }) {
+function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer, runsOf, onDestroy, more }) {
   const view = new PagedView({
     container,
     scroller,
@@ -112,6 +116,13 @@ function pagedCanvas({ container, scroller, onPageChange, sizes, draw, textLayer
         canvas.style.cssText = '';
         return canvas;
       },
+      runs: runsOf,
+      pageText: async (i) => (await runsOf(i)).map((r) => r.text).join(''),
+      async copyText(i) {
+        const layer = document.createElement('div');
+        textLayer(layer, await runsOf(i), sizes[i].w, sizes[i].h, i);
+        return joinText([layer]);
+      },
       ...more,
       destroy() {
         view.destroy();
@@ -128,28 +139,6 @@ function releaseCanvas(el) {
 
 /* ───────────────────────── 워드 계열 ───────────────────────── */
 
-// 워드가 아닌 프로그램(python-docx 등)이 만든 문서는 한글 글인데도 "동아시아 글꼴 = 일본어"로 적혀 있는 일이 많다.
-// 그대로 그리면 일본 글꼴의 줄 높이에 한글이 끼어 잘리므로, 한글 문서면 한국어 글꼴을 쓰게 바꾼다.
-async function preferKoreanFonts(bytes) {
-  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes;
-  try {
-    const { default: JSZip } = await import('jszip');
-    const zip = await JSZip.loadAsync(bytes);
-    const settings = await zip.file('word/settings.xml')?.async('string');
-    const other = /(<w:themeFontLang\b[^>]*w:eastAsia=")(?:ja|zh)[^"]*(")/;
-    if (!settings || !other.test(settings)) return bytes;
-    const body = (await zip.file('word/document.xml')?.async('string')) ?? '';
-    const hangul = body.match(/[가-힣]/g)?.length ?? 0;
-    const kana = body.match(/[ぁ-ヿ]/g)?.length ?? 0;
-    if (!hangul || kana > hangul) return bytes;
-    zip.file('word/settings.xml', settings.replace(other, '$1ko-KR$2'));
-    return await zip.generateAsync({ type: 'uint8array' });
-  } catch (err) {
-    console.warn('korean fonts', err);
-    return bytes;
-  }
-}
-
 export async function openWord({ container, scroller, bytes, onPageChange, askPassword }) {
   const [{ DocxDocument, buildDocxTextLayer }, { legacyDoc }, { odt }] = await Promise.all([
     import('@silurus/ooxml/docx'),
@@ -157,10 +146,18 @@ export async function openWord({ container, scroller, bytes, onPageChange, askPa
     import('@silurus/ooxml-opendocument/odt'),
   ]);
   const { math } = await import('@silurus/ooxml/math');
-  const plain = await preferKoreanFonts(await unlockLegacy(bytes, askPassword));
-  const doc = await withPassword(askPassword, (password) =>
-    DocxDocument.load(exactBuffer(plain), { ...baseOptions(), legacyDoc, odt, math, password }),
-  );
+  const { bytes: plain, marks, splitWords } = await fixDocx(await unlockLegacy(bytes, askPassword));
+  globalThis.docSplitWords = !!splitWords;
+  const load = () =>
+    withPassword(askPassword, (password) => DocxDocument.load(exactBuffer(plain), { ...baseOptions(), legacyDoc, odt, math, password }));
+  let doc = await load();
+  let forget = () => {};
+  if (marks) {
+    // 장 제목이 몇 쪽에 있는지 알았으니 머리말을 맞춰 다시 배치한다
+    forget = await resolveStyleRefs(marks, doc);
+    doc.destroy();
+    doc = await load();
+  }
   if (!doc.pageCount) {
     doc.destroy();
     throw new Error('no pages');
@@ -182,9 +179,12 @@ export async function openWord({ container, scroller, bytes, onPageChange, askPa
           if (page !== undefined) view.goToPage(page);
         }),
       ),
-    onDestroy: () => doc.destroy(),
+    runsOf: (i) => doc.collectPageRuns(i),
+    onDestroy() {
+      doc.destroy();
+      forget();
+    },
     more: {
-      pageText: async (i) => (await doc.collectPageRuns(i)).map((r) => r.text).join(''),
       outline: () => headings(doc, api),
     },
   });
@@ -259,7 +259,8 @@ export async function openSlides({ container, scroller, bytes, onPageChange, ask
     import('@silurus/ooxml-opendocument/odp'),
   ]);
   const { math } = await import('@silurus/ooxml/math');
-  const plain = await unlockLegacy(bytes, askPassword);
+  const [{ fixPptx }, { fixPpt }, { fixOdp }] = await Promise.all([import('../core/pptx-fixups.js'), import('../core/ppt-fixups.js'), import('../core/odf-fixups.js')]);
+  const plain = await fixOdp(await fixPptx(await fixPpt(await unlockLegacy(bytes, askPassword))));
   const pres = await withPassword(askPassword, (password) =>
     PptxPresentation.load(exactBuffer(plain), { ...baseOptions(), legacyPpt, odp, math, password }),
   );
@@ -286,10 +287,10 @@ export async function openSlides({ container, scroller, bytes, onPageChange, ask
         layer.append(note);
       }
     },
+    runsOf: (i) => pres.collectSlideRuns(i),
     onDestroy: () => pres.destroy(),
     more: {
       slides: true,
-      pageText: async (i) => (await pres.collectSlideRuns(i)).map((r) => r.text).join(''),
       isHidden: (i) => pres.isHidden(i),
       notes: (i) => pres.getNotes(i),
     },
@@ -338,15 +339,46 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
     import('@silurus/ooxml-opendocument/ods'),
     import('@silurus/ooxml/math'),
   ]);
-  const plain = await unlockLegacy(bytes, askPassword);
-  const workbook = await withPassword(askPassword, (password) =>
-    XlsxWorkbook.load(exactBuffer(plain), { ...baseOptions(), legacyXls, ods, math, password }),
-  );
+  const [{ fixWorkbook }, { fixOds }] = await Promise.all([import('../core/xlsx-fixups.js'), import('../core/odf-fixups.js')]);
+  const plain = await fixOds(await fixWorkbook(await unlockLegacy(bytes, askPassword)));
+  const open = (data) => withPassword(askPassword, (password) => XlsxWorkbook.load(exactBuffer(data), { ...baseOptions(), legacyXls, ods, math, password }));
+  const workbook = await open(plain).catch(async (err) => {
+    if (err?.code !== 'unsupported-content') throw err;
+    const { relaxXls, XLS_LEVELS } = await import('../core/xls-fixups.js');
+    for (let level = 1; level <= XLS_LEVELS; level++) {
+      const simpler = await relaxXls(plain, level);
+      if (!simpler) break;
+      try {
+        return await open(simpler);
+      } catch (e) {
+        if (e?.code !== 'unsupported-content') throw e;
+      }
+    }
+    throw err;
+  });
   if (!workbook.sheetCount) {
     workbook.destroy();
     throw new Error('no sheets');
   }
   useKoreanFormats(workbook);
+  // 시트를 처음 읽을 때 숫자가 안 들어가는 열을 넓힌다
+  const { widenColumns } = await import('../core/wide-columns.js');
+  const load = workbook.getOrLoadWorksheet;
+  const widened = new WeakSet();
+  if (typeof load === 'function') {
+    workbook.getOrLoadWorksheet = async function (...args) {
+      const ws = await load.apply(this, args);
+      if (ws && !widened.has(ws)) {
+        widened.add(ws);
+        try {
+          widenColumns(ws, workbook.parsedWorkbook?.styles);
+        } catch (e) {
+          console.warn('열 너비 맞추기 실패', e);
+        }
+      }
+      return ws;
+    };
+  }
 
   container.classList.add('workbook');
   const host = document.createElement('div');
@@ -414,33 +446,20 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
   };
 }
 
-// 엔진이 직접 읽지 못하는 표 파일(xlsb, csv, tsv)은 xlsx 로 바꿔서 같은 화면으로 보여 준다.
+// 엔진이 직접 읽지 못하는 표 파일(xlsb, csv, tsv, 속이 웹 표인 xls)은 xlsx 로 바꿔서 같은 화면으로 보여 준다.
 export async function openTable(options) {
   const { bytes, ext } = options;
-  const XLSX = await import('xlsx');
-  let book;
-  if (ext === 'csv' || ext === 'tsv') {
-    const { decodeText } = await import('../detect.js');
-    book = XLSX.read(decodeText(bytes), { type: 'string', raw: true, FS: ext === 'tsv' ? '\t' : undefined });
-    book.SheetNames = book.SheetNames.slice(0, 1);
-    const sheet = book.Sheets[book.SheetNames[0]];
-    const widths = [];
-    for (const [ref, cell] of Object.entries(sheet)) {
-      if (ref[0] === '!') continue;
-      const text = String(cell.v ?? '');
-      const { c, r } = XLSX.utils.decode_cell(ref);
-      if (r < 1000) {
-        const len = [...text].reduce((n, ch) => n + (ch.charCodeAt(0) > 0xff ? 2 : 1), 2);
-        widths[c] = Math.max(widths[c] ?? 9, Math.min(60, len));
-      }
-      // 앞자리 0(전화번호·우편번호)이나 긴 번호(카드·계좌)는 글자로 남겨야 값이 바뀌지 않는다.
-      if (/^-?(0|[1-9]\d{0,14})(\.\d{1,10})?$/.test(text)) Object.assign(cell, { t: 'n', v: Number(text), z: 'General', w: undefined });
-    }
-    sheet['!cols'] = Array.from(widths, (wch) => ({ wch: wch ?? 9 }));
-  } else {
-    book = XLSX.read(bytes, { type: 'array', cellStyles: true, cellNF: true });
+  const [XLSX, { isTextTable, readTextTable, webSheets }] = await Promise.all([import('xlsx'), import('../core/text-table.js')]);
+  const web = isTextTable(bytes, ext) ? webSheets(bytes, ext) : null;
+  if (web) {
+    const { htmlToXlsx } = await import('../core/html-sheet.js');
+    const styled = await htmlToXlsx(web).catch((err) => void console.warn('web table', err));
+    if (styled) return openWorkbook({ ...options, bytes: styled });
   }
+  const { book, cut } = isTextTable(bytes, ext) ? readTextTable(XLSX, bytes, ext) : { book: XLSX.read(bytes, { type: 'array', cellStyles: true, cellNF: true }) };
   if (!book.SheetNames.length) throw new Error('no sheets');
   const converted = XLSX.write(book, { type: 'array', bookType: 'xlsx', cellStyles: true });
-  return openWorkbook({ ...options, bytes: new Uint8Array(converted) });
+  const viewer = await openWorkbook({ ...options, bytes: new Uint8Array(converted) });
+  if (cut) viewer.notice = '표가 너무 커서 앞부분만 보여 드려요.';
+  return viewer;
 }

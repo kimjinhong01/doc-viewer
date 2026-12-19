@@ -54,11 +54,11 @@ function firstFile(FS, dir) {
   return null;
 }
 
-self.onmessage = async ({ data: { job, bytes, password, path, codepage, ext } }) => {
+self.onmessage = async ({ data: { job, bytes, password, path, ext } }) => {
   try {
     const input = `/in.${ext || 'bin'}`; // 이름이 없는 압축(.gz 등)은 이 이름에서 안쪽 이름을 만든다
     const zip = await start(bytes, input);
-    const common = [`-p${password ?? ''}`, ...(codepage ? [`-mcp=${codepage}`] : [])];
+    const common = [`-p${password ?? ''}`];
     if (job === 'list') {
       self.postMessage({ ok: parse(zip.run(['l', '-slt', '-ba', ...common, input])) });
       return;

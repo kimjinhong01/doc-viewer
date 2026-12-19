@@ -8,7 +8,7 @@ self.addEventListener('message', (event) => event.data === 'use-new-version' && 
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 cleanupOutdatedCaches();
-precacheAndRoute(self.__WB_MANIFEST);
+precacheAndRoute(self.__WB_MANIFEST, { ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^shared$/] });
 
 // 큰 파일(형식별 엔진, PDF 글꼴/CMap, 문서용 대체 글꼴)은 처음 쓸 때 받아서 보관한다.
 // 파일 이름에 내용 해시가 들어 있어서 한 번 받은 것은 바뀌지 않는다.
@@ -26,12 +26,15 @@ self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
       const cache = await caches.open(LARGE);
-      const latest = new Map();
+      const kept = new Map();
       for (const req of await cache.keys()) {
-        const m = /\/assets\/(.+)-[\w-]{8}\.wasm$/.exec(new URL(req.url).pathname);
+        const m = /\/assets\/(.+)-[\w-]{8}\.(wasm|m?js)$/.exec(new URL(req.url).pathname);
         if (!m) continue;
-        if (latest.has(m[1])) await cache.delete(latest.get(m[1]));
-        latest.set(m[1], req);
+        const key = `${m[1]}.${m[2]}`;
+        const list = kept.get(key) ?? kept.set(key, []).get(key);
+        list.push(req);
+        // 코드 조각은 한 버전 안에서도 이름이 겹칠 수 있어 하나 더 남긴다
+        if (list.length > (m[2] === 'wasm' ? 1 : 2)) await cache.delete(list.shift());
       }
     })(),
   ),

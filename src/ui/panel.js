@@ -43,7 +43,12 @@ export function createPanel({ goToPage, getPage, onToggle }) {
       rerenderOnZoom: false,
       renderPage: async (i, el) => {
         const node = await v.draw(i, Math.round(sizes[i].w * pixels));
-        if (viewer === v) el.replaceChildren(node);
+        if (viewer !== v || !thumbs) return;
+        // PDF 는 쪽 크기를 나중에야 알게 된다. 그려 보고 다르면 맞춘다
+        const shape = node instanceof HTMLCanvasElement ? { w: node.width, h: node.height } : v.pageSize(i);
+        const k = Math.min(THUMB / shape.w, (THUMB * 1.6) / shape.h);
+        if (Math.abs(shape.w * k - sizes[i].w) > 1.5 || Math.abs(shape.h * k - sizes[i].h) > 1.5) thumbs.updateSize(i, (sizes[i].w = shape.w * k), (sizes[i].h = shape.h * k));
+        el.replaceChildren(node);
       },
       releasePage: (i, el) => el.replaceChildren(),
     });

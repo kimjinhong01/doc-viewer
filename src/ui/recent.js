@@ -77,7 +77,8 @@ export const recents = {
   async open(entry) {
     if (desktop) {
       const file = await desktop.openRecent(entry.key);
-      return file && fromDesktop(file);
+      if (file?.missing && !file.gone) throw Object.assign(new Error('not connected'), { unplugged: true });
+      return file && !file.missing ? fromDesktop(file) : null;
     }
     if (entry.handle) {
       const opt = { mode: 'read' };

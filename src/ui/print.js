@@ -38,7 +38,7 @@ export function createPrint({ getPage, setStatus, hideStatus, toast }) {
     const count = v.pageCount;
     $('print-current').parentElement.hidden = !!v.sheetName;
     $('print-note').hidden = !v.sheetName;
-    $('print-note').textContent = v.sheetName ? `지금 보는 시트만 인쇄해요: ${v.sheetName}` : '';
+    $('print-note').textContent = v.sheetName ? `지금 보는 시트만 인쇄해요: ${v.sheetName}${v.note ? `\n${v.note}` : ''}` : '';
     $('print-all').textContent = `전체 (${count}쪽)`;
     $('print-current').textContent = `지금 보는 쪽 (${getPage() + 1}쪽)`;
     $('print-pages').value = '';

@@ -4,8 +4,16 @@
 import { openLink } from './links.js';
 
 const BASE_CSS = `
-html{overflow:hidden}@media print{html{overflow:visible}}body{overflow-wrap:anywhere}img,svg,video{max-width:100%}
+html{overflow:hidden;touch-action:pan-x pan-y}@media print{html{overflow:visible}}body{overflow-wrap:anywhere}img,svg,video{max-width:100%}
 ::highlight(find){background:#ffe27a;color:#1d2330}::highlight(find-active){background:#ff9f43;color:#1d2330}`;
+
+const unescapeHref = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 
 /**
  * @param {object} o
@@ -39,9 +47,22 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
     if (!/^(data|blob):/i.test(img.getAttribute('src') ?? '')) img.replaceWith(doc.createTextNode(img.alt ? `[${img.alt}]` : ''));
   }
   for (const el of doc.querySelectorAll('[background]')) el.removeAttribute('background');
+  // 화면 높이를 쓰는 서식(100vh 등)은 틀이 내용만큼 늘어나면 같이 늘어나 끝없이 커진다. 지금 화면 크기로 바꿔 둔다
+  const tall = scroller.clientHeight || 800;
+  const broad = scroller.clientWidth || 1000;
+  const still = (s) =>
+    s.replace(/(-?\d*\.?\d+)(?:[dsl]?v(h|min|max)|vb)\b/gi, (_, n, unit) => {
+      const base = unit?.toLowerCase() === 'min' ? Math.min(tall, broad) : unit?.toLowerCase() === 'max' ? Math.max(tall, broad) : tall;
+      return `${((n * base) / 100).toFixed(2)}px`;
+    });
+  for (const el of doc.querySelectorAll('style')) el.textContent = still(el.textContent);
+  for (const el of doc.querySelectorAll('[style*="v" i]')) el.setAttribute('style', still(el.getAttribute('style')));
   const style = doc.createElement('style');
-  style.textContent = BASE_CSS + css;
+  style.textContent = BASE_CSS + still(css);
   doc.head.prepend(style);
+  const last = doc.createElement('style');
+  last.textContent = 'html,body{height:auto!important;min-height:0!important;max-height:none!important}';
+  doc.body.append(last);
 
   let zoom = 1;
   let natural = 400;
@@ -52,6 +73,7 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
   if (!inner?.body) throw new Error('frame did not load');
 
   let scale = 1;
+  let grew = 0;
   let wide = width; // 폭이 정해진 문서에서 내용이 더 넓으면 그만큼
   const available = () => Math.max(240, scroller.clientWidth - (scroller.clientWidth <= 700 ? 0 : 32));
   const fit = () => {
@@ -62,15 +84,18 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
     if (over) frame.style.width = `${need}px`;
     wide = over ? need : base;
     scale = reflow ? (zoom * base) / wide : zoom;
+    const before = natural;
     natural = Math.max(inner.body.scrollHeight, inner.documentElement.getBoundingClientRect().height);
+    grew = natural > before ? grew + 1 : 0;
+    if (grew > 60) watch.disconnect(); // 내용이 틀 높이를 따라 계속 커지는 문서
     frame.style.height = `${Math.ceil(natural)}px`;
     frame.style.transform = `scale(${scale})`;
     box.style.width = `${Math.round(wide * scale)}px`;
     box.style.height = `${Math.ceil(natural * scale)}px`;
     onResize?.(Math.round(wide * scale));
   };
-  fit();
   const watch = new ResizeObserver(fit);
+  fit();
   watch.observe(inner.body);
   watch.observe(scroller);
   for (const img of inner.images) img.addEventListener('load', fit);
@@ -86,7 +111,7 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute('href');
-    if (href.startsWith('#')) goTo(decodeURIComponent(href.slice(1)));
+    if (href.startsWith('#')) goTo(unescapeHref(href.slice(1))) || goTo(href.slice(1));
     else if (!onLink?.(href)) openLink(href);
   });
   // 틀 안에서 누른 키와 휠도 앱이 알아듣게 넘겨준다
@@ -100,6 +125,33 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
     const r = frame.getBoundingClientRect();
     scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, ctrlKey: true, clientX: r.left + e.clientX * scale, clientY: r.top + e.clientY * scale, bubbles: true, cancelable: true }));
   }, { passive: false });
+
+  // 손가락 동작(두 손가락 확대, 두 번 두드리기)도 넘겨준다
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    inner.addEventListener(type, (e) => {
+      const r = frame.getBoundingClientRect();
+      const k = r.width / frame.offsetWidth || 1;
+      const map = (list) => [...list].map((t) => ({ clientX: r.left + t.clientX * k, clientY: r.top + t.clientY * k }));
+      const copy = Object.assign(new Event(type, { cancelable: true }), { touches: map(e.touches), changedTouches: map(e.changedTouches), over: e.target });
+      if (!scroller.dispatchEvent(copy)) e.preventDefault();
+    }, { passive: type === 'touchstart' || type === 'touchcancel' });
+  }
+  // 파일을 끌고 들어오면 잠시 비켜서 앱이 받게 한다 (styles: .dragging-file iframe)
+  const dragging = (on) => document.documentElement.classList.toggle('dragging-file', on);
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  for (const type of ['dragenter', 'dragover']) {
+    inner.addEventListener(type, (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragging(true);
+    });
+  }
+  inner.addEventListener('dragleave', (e) => !e.relatedTarget && hasFiles(e) && setTimeout(() => window.dispatchEvent(new Event('drag-check')), 300));
+  inner.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: e.dataTransfer, cancelable: true }));
+  });
 
   return {
     doc: inner,

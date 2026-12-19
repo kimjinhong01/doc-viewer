@@ -13,9 +13,11 @@ function pairs(text) {
   const lines = text.split(/\r\n|\r|\n/);
   const out = [];
   for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (!lines[i].trim() && lines.slice(i).every((l) => !l.trim())) break; // 끝에 남은 빈 줄
     const code = parseInt(lines[i], 10);
     if (Number.isNaN(code)) throw new Error(`bad group code at line ${i + 1}`);
     out.push([code, lines[i + 1]]);
+    if (code === 0 && lines[i + 1].trim() === 'EOF') break;
   }
   return out;
 }
@@ -86,7 +88,9 @@ function parse(text) {
       } else if (type === 'ENDTAB') table = '';
       else if (type === 'EOF') break;
       else if (section === 'ENTITIES' || section === 'BLOCKS' || (section === 'TABLES' && table === 'LAYER')) cur = entity(type);
-    } else if (cur) {
+    } else if (code === 101 && cur) {
+      cur.sealed = true; // 뒤에 끼워 넣은 개체(여러 단 글 등)의 값이 앞의 것을 덮지 않게
+    } else if (cur && !cur.sealed) {
       cur.all.push([code, value]);
       if (!cur.first.has(code)) cur.first.set(code, value);
     }
@@ -207,7 +211,8 @@ function smooth(p) {
 }
 
 function ellipsePoints(e) {
-  const [cx, cy, mx, my, ratio] = [num(e, 10), num(e, 20), num(e, 11), num(e, 21), num(e, 40, 1)];
+  const [cx, cy, mx, my] = [num(e, 10), num(e, 20), num(e, 11), num(e, 21)];
+  const ratio = num(e, 40, 1) * (num(e, 230, 1) < 0 ? -1 : 1); // 뒤집힌 타원은 도는 방향이 반대다
   const from = num(e, 41, 0);
   let to = num(e, 42, Math.PI * 2);
   while (to <= from) to += Math.PI * 2;
@@ -282,12 +287,85 @@ function mtextLines(raw) {
   return unescapeText(raw)
     .replace(/\\\\/g, '\u0001').replace(/\\([{}])/g, (_, b) => (b === '{' ? '\u0002' : '\u0003'))
     .replace(/\\S([^;]*);/g, (_, s) => s.replace(/[#^]/g, '/').trim())
-    .replace(/\\[ACFfHQTWp][^;]*;/g, '')
+    .replace(/\\[ACcFfHQTWp][^;]*;/g, '')
+    .replace(/\^J/g, '\\P').replace(/\^M/g, '').replace(/\^I/g, '    ').replace(/\^ /g, '^')
     .replace(/\\[LlOoKk]/g, '')
     .replace(/\\~/g, ' ')
     .replace(/[{}]/g, '')
     .split(/\\[PNX]/)
     .map((s) => s.replace(/\u0001/g, '\\').replace(/\u0002/g, '{').replace(/\u0003/g, '}'));
+}
+
+// 여러 겹 선: 꼭짓점마다 겹별로 얼마나 비켜 그릴지가 적혀 있다
+function mlinePaths(e) {
+  const points = [];
+  let fresh = false;
+  for (const [code, value] of e.all) {
+    const v = parseFloat(value);
+    const p = points.at(-1);
+    if (code === 11) points.push({ x: v, y: 0, mx: 0, my: 0, off: [] });
+    else if (!p) continue;
+    else if (code === 21) p.y = v;
+    else if (code === 13) p.mx = v;
+    else if (code === 23) p.my = v;
+    else if (code === 74) fresh = v > 0 || (p.off.push(0), false);
+    else if (code === 41 && fresh) {
+      p.off.push(v);
+      fresh = false;
+    }
+  }
+  const paths = Array.from({ length: Math.max(1, ...points.map((p) => p.off.length)) }, (_, i) => points.map((p) => [p.x + p.mx * (p.off[i] ?? 0), p.y + p.my * (p.off[i] ?? 0)]));
+  if (num(e, 71) & 2) for (const p of paths) if (p.length) p.push(p[0]);
+  return paths;
+}
+
+// 지시선: 글 하나와 거기로 이어지는 선들
+function leaderParts(e) {
+  const paths = [];
+  const at = [];
+  const note = { text: '', x: 0, y: 0, size: 0, width: 0, angle: 0 };
+  let leader = null;
+  let path = null;
+  for (const [code, value] of e.all) {
+    const s = value.trim();
+    const v = parseFloat(s);
+    if ((code === 300 || code === 302 || code === 304) && s.endsWith('{') && /^(CONTEXT_DATA|LEADER|LEADER_LINE)\{$/.test(s)) {
+      at.push(s);
+      if (s === 'LEADER{') leader = { x: NaN, y: NaN, dx: 0, dy: 0, d: 0, lines: [] };
+      if (s === 'LEADER_LINE{') leader?.lines.push((path = []));
+    } else if ((code === 301 || code === 303 || code === 305) && s === '}') {
+      const closed = at.pop();
+      if (closed === 'LEADER{' && leader) {
+        const end = [[leader.x, leader.y], [leader.x + leader.dx * leader.d, leader.y + leader.dy * leader.d]];
+        for (const l of leader.lines) paths.push([...l, ...(Number.isFinite(leader.x) ? end : [])]);
+      }
+      if (!at.length) break;
+    } else if (at.at(-1) === 'LEADER_LINE{') {
+      if (code === 10) path.push([v, 0]);
+      else if (code === 20 && path.length) path.at(-1)[1] = v;
+    } else if (at.at(-1) === 'LEADER{') {
+      if (code === 10) leader.x = v;
+      else if (code === 20) leader.y = v;
+      else if (code === 11) leader.dx = v;
+      else if (code === 21) leader.dy = v;
+      else if (code === 40) leader.d = v;
+    } else if (at.at(-1) === 'CONTEXT_DATA{') {
+      if (code === 304) note.text = value;
+      else if (code === 12) note.x = v;
+      else if (code === 22) note.y = v;
+      else if (code === 41) note.size = v;
+      else if (code === 42) note.angle = v;
+      else if (code === 43) note.width = v;
+    }
+  }
+  return { paths: paths.filter((p) => p.length > 1), note: note.text && note.size > 0 ? note : null };
+}
+
+// 여러 줄 글의 첫 줄 자리와 전체 높이. vertical: 0 기준선, 1 아래, 2 가운데, 3 위
+function linesAt(t, count) {
+  const step = t.size * 1.6 * (t.spacing ?? 1);
+  const block = step * (count - 1);
+  return { step, block, first: t.vertical === 3 ? t.size : t.vertical === 2 ? t.size / 2 - block / 2 : -block };
 }
 
 function build({ layers, blocks, entities }) {
@@ -311,6 +389,15 @@ function build({ layers, blocks, entities }) {
     for (const [x, y] of out) grow(x, y);
     if (!map.has(color)) map.set(color, []);
     map.get(color).push(out);
+    return out;
+  };
+  // 채운 면. 하나의 해치 안에서만 구멍이 뚫리도록 해치마다 따로 모은다
+  const addFill = (color, m, loops) => {
+    const made = new Map();
+    for (const loop of loops) add(made, color, m, loop);
+    if (!made.size) return;
+    if (!fills.has(color)) fills.set(color, []);
+    fills.get(color).push(made.get(color));
   };
 
   const walk = (list, m, inherit, depth) => {
@@ -375,14 +462,13 @@ function build({ layers, blocks, entities }) {
         case '3DFACE': {
           const p = [0, 1, 2, 3].map((i) => [num(e, 10 + i), num(e, 20 + i)]);
           if (e.type === '3DFACE') line([p[0], p[1], p[2], p[3], p[0]]);
-          else add(fills, color, t, [p[0], p[1], p[3], p[2]]);
+          else addFill(color, t, [[p[0], p[1], p[3], p[2]]]);
           break;
         }
         case 'HATCH': {
           const solid = num(e, 70) === 1;
           const loops = hatchLoops(e);
-          if (solid) for (const loop of loops) add(fills, color, t, loop);
-          else for (const loop of loops) add(fills, `pattern ${color}`, t, loop);
+          addFill(solid ? color : `pattern ${color}`, t, loops);
           break;
         }
         case 'TEXT':
@@ -404,6 +490,23 @@ function build({ layers, blocks, entities }) {
           text(wrapLines(mtextLines(raw), num(e, 41), num(e, 40, 1)), {
             m: t, color, x: num(e, 10), y: num(e, 20), size: num(e, 40, 1), angle, stretch: 1, anchor: ['start', 'middle', 'end'][(at - 1) % 3], vertical: at <= 3 ? 3 : at <= 6 ? 2 : 1, spacing: num(e, 44, 1) || 1,
           });
+          break;
+        }
+        case 'ACAD_TABLE': {
+          const table = blocks.get(str(e, 2));
+          if (!table || depth > 16) break;
+          const a = e.first.has(11) ? Math.atan2(num(e, 21), num(e, 11)) : 0;
+          walk(table.entities, multiply(multiply(t, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), num(e, 10), num(e, 20)]), [1, 0, 0, 1, -table.x, -table.y]), { layer, color }, depth + 1);
+          break;
+        }
+        case 'MLINE':
+          mlinePaths(e).forEach(line);
+          break;
+        case 'MULTILEADER':
+        case 'MLEADER': {
+          const { paths, note } = leaderParts(e);
+          paths.forEach(line);
+          if (note) text(wrapLines(mtextLines(note.text), note.width, note.size), { m: t, color, x: note.x, y: note.y, size: note.size, angle: note.angle, stretch: 1, anchor: 'start', vertical: 3, spacing: 1 });
           break;
         }
         case 'INSERT':
@@ -440,7 +543,10 @@ function build({ layers, blocks, entities }) {
     const m = multiply(o.m, [Math.cos(o.angle), Math.sin(o.angle), -Math.sin(o.angle), Math.cos(o.angle), o.x, o.y]);
     const w = Math.max(...lines.map((s) => [...s].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 1.25 : 0.75), 0))) * o.size * o.stretch;
     const left = o.anchor === 'middle' ? -w / 2 : o.anchor === 'end' ? -w : 0;
-    for (const [x, y] of [[left, 0], [left + w, o.size]]) grow(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+    const { first, block } = linesAt(o, lines.length);
+    const top = o.size - first;
+    const bottom = -first - block;
+    for (const [x, y] of [[left, bottom], [left + w, bottom], [left, top], [left + w, top]]) grow(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
     texts.push({ ...o, lines, m });
   }
 
@@ -449,6 +555,8 @@ function build({ layers, blocks, entities }) {
   walk(model.length ? model : entities, IDENTITY, null, 0);
   return { strokes, fills, texts, box };
 }
+
+const area = (p) => p.reduce((n, [x, y], i) => n + x * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * y, 0);
 
 function wrapLines(lines, width, size) {
   if (!(width > 0)) return lines;
@@ -495,14 +603,20 @@ export function drawDxf(text) {
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     const d = (groups) => groups.map((pts) => `M${pts.map(([x, y]) => `${tx(x)} ${ty(y)}`).join('L')}`).join('');
-    for (const [key, groups] of fills) {
+    for (const [key, hatches] of fills) {
       const pattern = key.startsWith('pattern ');
-      const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', d(groups));
-      path.setAttribute('fill', ink(pattern ? key.slice(8) : key));
-      path.setAttribute('fill-rule', 'evenodd');
-      if (pattern) path.setAttribute('fill-opacity', '0.18');
-      svg.append(path);
+      const paint = (loops, rule) => {
+        if (!loops.length) return;
+        const path = document.createElementNS(SVG, 'path');
+        path.setAttribute('d', d(loops));
+        path.setAttribute('fill', ink(pattern ? key.slice(8) : key));
+        path.setAttribute('fill-rule', rule);
+        if (pattern) path.setAttribute('fill-opacity', '0.18');
+        svg.append(path);
+      };
+      // 구멍이 없는 것은 도는 방향을 맞춰 한 번에 그리고, 구멍이 있는 것은 따로 그린다
+      paint(hatches.filter((h) => h.length === 1).map(([loop]) => (area(loop) < 0 ? [...loop].reverse() : loop)), 'nonzero');
+      for (const h of hatches) if (h.length > 1) paint(h, 'evenodd');
     }
     for (const [color, groups] of strokes) {
       const path = document.createElementNS(SVG, 'path');
@@ -518,10 +632,7 @@ export function drawDxf(text) {
       const g = document.createElementNS(SVG, 'g');
       const [a, b, c, dd, e, f] = t.m;
       g.setAttribute('transform', `matrix(${a * k} ${-b * k} ${-c * k} ${dd * k} ${tx(e)} ${ty(f)})`);
-      const step = t.size * 1.6 * (t.spacing ?? 1);
-      const block = step * (t.lines.length - 1);
-      // 0 기준선, 1 아래, 2 가운데, 3 위
-      const first = t.vertical === 3 ? t.size : t.vertical === 2 ? t.size / 2 - block / 2 : -block;
+      const { step, first } = linesAt(t, t.lines.length);
       t.lines.forEach((s, i) => {
         const el = document.createElementNS(SVG, 'text');
         el.setAttribute('transform', `translate(0 ${first + step * i}) scale(${t.stretch} 1)`);

@@ -8,15 +8,16 @@
 | PDF | pdf.js | 텍스트 선택·복사, 암호 PDF |
 | 워드 DOCX / DOC / ODT | [@silurus/ooxml](https://github.com/yukiyokotani/office-open-xml-viewer) (Rust + WASM) | 워드처럼 쪽 나눔. 암호 문서. 예비 엔진 docx-preview |
 | 워드 RTF | 직접 만든 변환기(`src/core/rtf-to-docx.js`) + 위 엔진 | 표·그림·글상자·머리말·각주 |
-| 엑셀 XLSX / XLS / ODS | @silurus/ooxml | 차트·조건부 서식·그림·암호. 예비 엔진 ExcelJS |
+| 엑셀 XLSX / XLS / ODS | @silurus/ooxml | 차트·조건부 서식·그림·암호. 계산 결과가 저장되지 않은 수식은 `src/core/formulas.js` 가 계산한다. 예비 엔진 ExcelJS |
 | 엑셀 XLSB / CSV / TSV | SheetJS 로 바꿔서 같은 엔진 | XLSB 는 값·숫자 서식만(색·테두리 없음). CSV 는 CP949 자동 인식 |
+| 속이 웹 표인 XLS, 웹 보관 파일 | 직접 만든 변환기(`src/core/html-sheet.js`, `mhtml.js`) + 같은 엔진 | 관공서·쇼핑몰에서 내려받는 엑셀. 색·테두리·병합까지 |
 | 파워포인트 PPTX / PPT / ODP | @silurus/ooxml | 표·차트·스마트아트·암호. 예비 엔진 [@aiden0z/pptx-renderer](https://github.com/aiden0z/pptx-renderer) |
 | 이미지 | 브라우저 기본 | JPG·PNG·GIF·WEBP·BMP·SVG·AVIF |
 | HEIC / TIFF / PSD | @discourse/heic(libheif) / utif2 / ag-psd | 여러 쪽 TIFF, PSD 는 합쳐진 그림 |
 | WMF / EMF, 카메라 RAW | 직접 구현 | RAW 는 파일 안에 든 큰 미리보기 사진 |
 | 압축 ZIP·7Z·RAR·TAR·GZ·XZ·ISO·CAB, 만화책 CBZ·CBR | 직접 구현(`src/core/zip.js`) + [7z-wasm](https://github.com/use-strict/7z-wasm) | 풀지 않고 안의 파일을 바로 본다. 암호, 한글 이름(CP949) |
 | 메일 EML / MSG | postal-mime / 직접 구현(`src/core/msg.js`) | 첨부 파일도 바로 연다. 인터넷 그림은 불러오지 않는다 |
-| 전자책 EPUB, HTML, 마크다운, 주피터 노트북 | markdown-it, highlight.js + 스크립트를 막은 틀(`src/core/html-frame.js`) | |
+| 전자책 EPUB, HTML·MHT, 마크다운, 주피터 노트북 | markdown-it, highlight.js + 스크립트를 막은 틀(`src/core/html-frame.js`) | |
 | 도면 DXF / DWG | 직접 구현(`src/viewers/cad.js`) | DWG 는 파일 안의 미리보기 그림만 |
 | 3D STL·OBJ·PLY·GLB·GLTF·3MF·FBX | three.js | 돌려 보기, 크기 표시 |
 | 글꼴 TTF·OTF·TTC·WOFF | 직접 구현 | 글꼴 견본 |
@@ -51,7 +52,7 @@ npm run dist:win      # release\DocViewer-Setup-<버전>.exe 생성
   (항상 이 앱으로 열기를 체크하면 더블클릭으로 바로 열린다).
 - 코드 서명을 하지 않아서 처음 설치할 때 "Windows의 PC 보호" 창이 뜰 수 있다 → `추가 정보` → `실행`.
 - 문서를 보는 중에 다른 파일을 열면 새 창에서 열린다.
-- 문서 형식은 설치할 때 연결되고, 사진·압축·글 파일은 기본 프로그램을 바꾸지 않고 **연결 프로그램** 목록에만 오른다 (`build/installer.nsh`).
+- 설치해도 원래 쓰던 기본 프로그램은 바뀌지 않는다. 모든 형식이 **연결 프로그램** 목록에만 오른다 (`build/installer.nsh`).
 - 설치 없이 바로 실행: `npm run app`
 
 ## 안드로이드 앱 (APK)

@@ -1,5 +1,6 @@
 import init, { HwpDocument } from '@rhwp/core';
 import wasmUrl from '@rhwp/core/rhwp_bg.wasm?url';
+import { joinText } from '../core/copy-text.js';
 import { PagedView, pagedApi } from '../core/paged.js';
 import { fixHwp, paintTextArt } from '../core/hwp-fixups.js';
 
@@ -197,6 +198,7 @@ export default async function openHwp({ container, scroller, bytes, onPageChange
 
   return pagedApi(view, {
     pageText: async (i) => pageRuns(i).map((r) => r.text).join(''),
+    copyText: async (i) => joinText([textLayer(pageRuns(i), sizes[i])]),
     draw,
     async outline() {
       const { outline = [] } = JSON.parse(doc.getOutlineNavigation());
