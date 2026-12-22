@@ -70,6 +70,7 @@ export const recents = {
   },
   async clear() {
     places.clear();
+    window.dispatchEvent(new Event('recents-cleared'));
     if (desktop) return desktop.forgetAll();
     return store('readwrite', (s) => s.clear()).catch(() => {});
   },
@@ -95,11 +96,17 @@ export const recents = {
   },
 };
 
+async function nextTo(id, name) {
+  const file = await window.desktop.sibling(id, name);
+  if (!file || file.error) throw new Error('missing');
+  return fromDesktop(file);
+}
+
 // 윈도우 앱이 넘겨준 파일. 내용은 앱 안 주소로 필요할 때 읽는다.
 export function fromDesktop(file) {
   return fromUrl({
     ...file,
-    siblings: async () => (await window.desktop.siblings(file.id)).map((s) => ({ name: s, current: s === file.name, resolve: async () => fromDesktop(await window.desktop.sibling(file.id, s)) })),
+    siblings: async () => (await window.desktop.siblings(file.id)).map((s) => ({ name: s, current: s === file.name, resolve: () => nextTo(file.id, s) })),
   });
 }
 
@@ -107,6 +114,9 @@ export function createRecentList({ open }) {
   const box = document.getElementById('recent');
   const list = document.getElementById('recent-list');
   const note = document.getElementById('recent-note');
+  const more = document.getElementById('recent-more');
+  const FIRST = 8; // 처음에는 이만큼만 보여 준다
+  let all = false;
 
   async function refresh() {
     const entries = settings.get('remember', true) ? (await recents.list()).slice(0, MAX) : [];
@@ -118,14 +128,16 @@ export function createRecentList({ open }) {
         const label = document.createElement('span');
         label.className = 'name';
         label.textContent = entry.name;
+        const meta = document.createElement('span');
+        meta.className = 'meta';
         const where = document.createElement('span');
         where.className = 'where';
         where.textContent = entry.folder || formatSize(entry.size);
-        label.append(where);
         const when = document.createElement('span');
         when.className = 'when';
         when.textContent = formatWhen(entry.time);
-        button.append(fileIcon(entry.name, formatOf(entry.name)), label, when);
+        meta.append(where, when);
+        button.append(fileIcon(entry.name, formatOf(entry.name)), label, meta);
         button.title = entry.folder ? `${entry.folder}\\${entry.name}` : entry.name;
         button.addEventListener('click', () => open(entry));
         const forget = document.createElement('button');
@@ -142,10 +154,19 @@ export function createRecentList({ open }) {
         return li;
       }),
     );
+    [...list.children].forEach((li, i) => (li.hidden = !all && i >= FIRST));
+    more.hidden = all || entries.length <= FIRST;
+    more.textContent = `${entries.length - FIRST}개 더 보기`;
     note.hidden = !entries.some((e) => e.copy);
     note.textContent = '다시 열 수 있게 이 기기 안에만 사본을 보관해요. 목록에서 지우면 사본도 지워져요.';
   }
 
+  more.addEventListener('click', () => {
+    all = true;
+    more.hidden = true;
+    for (const li of list.children) li.hidden = false;
+    list.children[FIRST]?.querySelector('button').focus();
+  });
   document.getElementById('recent-clear').addEventListener('click', async () => {
     await recents.clear();
     refresh();

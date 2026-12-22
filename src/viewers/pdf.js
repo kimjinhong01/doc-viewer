@@ -32,9 +32,12 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
   };
 
   let doc;
+  let first;
   try {
     doc = await task.promise;
+    first = await doc.getPage(1);
   } catch (err) {
+    if (!cancelled) task.destroy().catch(() => {});
     if (cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true });
     if (err?.name === 'InvalidPDFException') {
       throw Object.assign(new Error('PDF 파일이 손상됐거나 올바른 PDF가 아니에요.'), { userFacing: true });
@@ -42,7 +45,6 @@ export default async function openPdf({ container, scroller, bytes, onPageChange
     throw err;
   }
 
-  const first = await doc.getPage(1);
   const vp1 = first.getViewport({ scale: CSS_UNITS });
   const sizes = Array.from({ length: doc.numPages }, () => ({ w: vp1.width, h: vp1.height }));
   const pageCache = new Map([[1, first]]);

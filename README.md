@@ -28,6 +28,7 @@
 문서에 쓰인 글꼴(함초롬바탕, 맑은 고딕 등)이 기기에 없으면 앱에 들어 있는 무료 글꼴로 대신 보여 준다.
 명조 계열은 **나눔명조**, 고딕 계열은 **Noto Sans KR** (둘 다 SIL OFL, `public/fonts/LICENSE-*.txt`).
 윈도우에서는 브라우저가 이름으로 못 찾는 설치 글꼴(HY헤드라인M, HY신명조 등)도 찾아서 연결한다 (`src/core/local-fonts.js`).
+앱 화면(단추·메뉴·첫 화면) 글꼴은 **Pretendard** (SIL OFL). 문서 글꼴과 섞이지 않게 `DV UI` 라는 이름으로만 쓴다.
 휴대폰에는 명조 계열 한글 글꼴이 없어서, 이게 없으면 모든 문서가 휴대폰 기본 글꼴로 바뀌어 보인다.
 
 ## 사용법
@@ -98,6 +99,7 @@ npm run dev           # http://localhost:5178
 - `src/core/paged.js` — 쪽 단위 문서(PDF·한글)의 지연 렌더링
 - `src/core/fonts.js` — 문서 글꼴 목록 뒤에 대체 한글 글꼴 붙이기 (`public/fonts` 는 `scripts/copy-assets.mjs` 가 만든다)
 - `src/core/office-fonts.js` — 오피스 엔진에 넘기는 대체 글꼴 표
+- `src/core/font-demand.js`, `sheet-find.js` — 칸이 수십만 개인 엑셀을 여는 시간과 찾기를 줄인다
 - `src/core/metafile.js` — 브라우저가 못 그리는 WMF/EMF 그림을 PNG 로
 - `vite.config.js` 의 `ENGINE_FIXES` — 오피스 엔진이 꼬리말을 본문 위에 그리는 문제를 빌드할 때 고친다. 엔진을 올렸을 때 안 맞으면 빌드가 멈춘다
 - `src/viewers/*.js` — 형식별 뷰어 (필요할 때만 불러온다). 한 엔진이 실패하면 `main.js` 의 `engines` 순서대로 다음 엔진이 연다

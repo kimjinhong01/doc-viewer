@@ -22,6 +22,14 @@ for (const p of [javaHome, sdk]) {
   }
 }
 
+// 버전이 서로 다르면 새 버전 알림이 끝없이 뜨거나 업데이트가 깔리지 않는다
+const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const named = /versionName\s+"([^"]+)"/.exec(readFileSync(join(android, 'app', 'build.gradle'), 'utf8'))?.[1];
+if (named !== version) {
+  console.error(`버전이 달라요: package.json ${version} / android/app/build.gradle ${named}. 둘 다 올리고 versionCode 도 1 올려 주세요.`);
+  process.exit(1);
+}
+
 const env = {
   ...process.env,
   JAVA_HOME: javaHome,
@@ -38,6 +46,10 @@ writeFileSync(join(android, 'local.properties'), `sdk.dir=${sdk.replace(/\\/g, '
 const keystore = join(secrets, 'docviewer-release.jks');
 const propsFile = join(android, 'keystore.properties');
 const secretProps = join(secrets, 'keystore.properties');
+if (!existsSync(keystore) && !process.argv.includes('--new-key')) {
+  console.error(`서명 키가 없어요: ${keystore}\n백업해 둔 .secrets 폴더를 되돌려 주세요. 새 키로 만들면 이미 깔린 앱을 업데이트할 수 없어요.\n(정말 새로 만들려면: npm run apk -- --new-key)`);
+  process.exit(1);
+}
 if (!existsSync(keystore)) {
   mkdirSync(secrets, { recursive: true });
   const password = randomBytes(18).toString('base64url');
@@ -66,7 +78,6 @@ execFileSync('cmd.exe', ['/c', '.\\gradlew.bat', 'assembleRelease', '--no-daemon
   stdio: 'inherit',
 });
 
-const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const outDir = join(root, 'release');
 mkdirSync(outDir, { recursive: true });
 const apk = join(outDir, `DocViewer-${version}.apk`);

@@ -112,9 +112,12 @@
 
 /* 오피스 엔진이 그린 쪽 위의 글자 선택층 */
 .page > .office-text { position: absolute; inset: 0; overflow: hidden; }
-.media-stage { display: grid; place-items: center; align-content: center; min-height: calc(100dvh - var(--bar-h) - var(--safe-top, 0px) - 2px); padding: 16px; box-sizing: border-box; }
-.media-stage video { max-width: 100%; max-height: calc(100dvh - 100px); background: #000; border-radius: 10px; }
-.media-stage audio { width: min(560px, 100%); }
+.media-stage { display: grid; place-items: center; align-content: center; min-height: calc(100vh - 200px); padding: 16px; box-sizing: border-box; }
+@supports (height: 1dvh) {
+  .media-stage { min-height: calc(100dvh - var(--bar-h) - var(--safe-top, 0px) - 2px); }
+}
+.media-stage video { max-width: 100%; max-height: calc(100vh - 100px); max-height: calc(100dvh - 100px); background: #000; border-radius: 16px; box-shadow: var(--page-shadow); }
+.media-stage audio { display: none; }
 .page > canvas { width: 100%; height: 100%; display: block; }
 .missing-picture {
   position: absolute; display: grid; place-items: center; text-align: center;
@@ -123,6 +126,24 @@
 /* 엑셀: 뷰어가 자기 안에서 스크롤하므로 화면을 꽉 채운다 */
 .doc.workbook { position: absolute; inset: 0; }
 .workbook-host { position: absolute; inset: 0; background: #fff; color: #1f2430; }
+/* 표 테두리(행·열 머리, 시트 탭)를 앱의 색에 맞춘다. 칸 안은 파일에 적힌 색 그대로 둔다 */
+.workbook-host {
+  --ooxml-xlsx-chrome-background: var(--bar); --ooxml-xlsx-chrome-surface: var(--bar); --ooxml-xlsx-chrome-surface-muted: var(--bar);
+  --ooxml-xlsx-chrome-border: var(--card-line); --ooxml-xlsx-chrome-text: var(--text); --ooxml-xlsx-chrome-text-muted: var(--muted);
+  --ooxml-xlsx-chrome-accent: var(--accent); --ooxml-xlsx-chrome-selection-background: var(--accent-soft);
+}
+.workbook-host div:has(> .xlsx-tab-strip) { height: calc(44px + var(--safe-bottom)) !important; padding: 0 6px var(--safe-bottom); align-items: center !important; font-family: 'DV UI', 'Pretendard', 'Malgun Gothic', sans-serif; }
+.xlsx-tab-strip > div { align-items: center !important; gap: 4px !important; }
+.xlsx-tab-strip button { top: 0 !important; height: 32px !important; padding: 0 14px !important; border: 0 !important; border-radius: 10px !important; background: transparent !important; color: var(--muted) !important; font: 500 13.5px/32px inherit; font-family: inherit !important; font-size: 13.5px !important; max-width: 220px !important; }
+.xlsx-tab-strip button:hover { background: var(--hover) !important; }
+.xlsx-tab-strip button[style*='font-weight: 600'] { background: var(--accent-soft) !important; color: var(--accent-text) !important; }
+.xlsx-tab-strip button:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: -2px; }
+.xlsx-tab-nav { background: transparent; border-radius: 8px !important; }
+.xlsx-tab-nav:hover { background: var(--hover); }
+
+.sheet-fail { position: absolute; inset: 0 0 calc(45px + var(--safe-bottom)); display: grid; place-content: center; justify-items: center; padding: 24px; text-align: center; background: var(--card-bg); color: var(--text); z-index: 2; }
+.sheet-fail h2 { margin: 0 0 8px; font-size: 19px; letter-spacing: -0.02em; }
+.sheet-fail p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; word-break: keep-all; }
 
 /* PPTX (pptx-renderer): 슬라이드는 원래 크기로 그리고 배율만 바꾼다 */
 .slide-page {
@@ -174,6 +195,8 @@
   font: inherit;
   line-height: 1.7;
 }
+/* 화면 밖의 조각은 그리지 않는다 */
+.text-card:not(.code) .chunk { content-visibility: auto; contain-intrinsic-size: auto 2400px; }
 .text-card.code { display: flex; gap: 18px; max-width: none; margin: 0; min-height: 100%; border-radius: 0; box-shadow: none; padding: 18px 24px 32px 0; overflow-x: auto; }
 .doc-text:has(.text-card.code) { display: flex; background: var(--card-bg); }
 .doc-text:has(.text-card.code) .text-card { flex: 1; min-width: 0; }

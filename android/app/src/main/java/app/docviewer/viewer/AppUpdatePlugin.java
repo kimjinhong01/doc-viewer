@@ -37,8 +37,23 @@ public class AppUpdatePlugin extends Plugin {
 
     @Override
     public void load() {
-        // 지난번에 받은 설치 파일은 (설치가 끝났든 아니든) 다음 실행 때 지운다.
-        deleteDir(new File(getContext().getCacheDir(), UPDATE_DIR));
+        // 이미 깔린 버전의 설치 파일은 지운다. 아직 안 깐 새 버전은 다시 받지 않게 남겨 둔다.
+        File dir = new File(getContext().getCacheDir(), UPDATE_DIR);
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) if (f.getName().endsWith(".apk") && isNewer(f)) return;
+        deleteDir(dir);
+    }
+
+    private boolean isNewer(File apk) {
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            PackageInfo got = pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            PackageInfo mine = pm.getPackageInfo(getContext().getPackageName(), 0);
+            return got != null && got.versionCode > mine.versionCode;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @PluginMethod
@@ -67,6 +82,19 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("이미 내려받는 중이에요");
             return;
         }
+        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            // 처음 한 번: 내려받기 전에 "이 출처의 앱 설치 허용" 설정 화면으로 보낸다.
+            try {
+                getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName())));
+                JSObject ret = new JSObject();
+                ret.put("status", "permission");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+            return;
+        }
         busy = true;
         new Thread(() -> {
             try {
@@ -74,20 +102,12 @@ public class AppUpdatePlugin extends Plugin {
                 getActivity().runOnUiThread(() -> {
                     try {
                         JSObject ret = new JSObject();
-                        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
-                            // 처음 한 번: "이 출처의 앱 설치 허용" 설정 화면으로 보낸다.
-                            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:" + getContext().getPackageName()));
-                            getActivity().startActivity(settings);
-                            ret.put("status", "permission");
-                        } else {
-                            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
-                            Intent intent = new Intent(Intent.ACTION_VIEW);
-                            intent.setDataAndType(uri, "application/vnd.android.package-archive");
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                            getActivity().startActivity(intent);
-                            ret.put("status", "installing");
-                        }
+                        Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
+                        Intent intent = new Intent(Intent.ACTION_VIEW);
+                        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        getActivity().startActivity(intent);
+                        ret.put("status", "installing");
                         call.resolve(ret);
                     } catch (Exception e) {
                         call.reject(String.valueOf(e.getMessage()));

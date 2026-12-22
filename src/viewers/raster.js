@@ -31,15 +31,50 @@ async function heic(bytes) {
     source = await createImageBitmap(new Blob([bytes], { type: 'image/heic' })); // 사파리는 직접 연다
   } catch {
     const { decode } = await import('@discourse/heic');
-    source = toCanvas(await decode(copy(bytes)));
+    try {
+      source = toCanvas(await decode(copy(bytes)));
+    } catch (err) {
+      if (/fetch|wasm|network/i.test(String(err?.message ?? err)) && !navigator.onLine) err.pieceMissing = true;
+      throw err;
+    }
   }
   return [{ w: source.width, h: source.height, draw: () => shrink(source) }];
 }
 
+// 색을 따로따로(빨강 전체, 초록 전체, 파랑 전체) 저장한 TIFF 를 보통 순서로 섞는다
+function joinPlanes(decode, page, w, h) {
+  const n = page.t277[0];
+  const deep = page.t258?.[0] ?? 8;
+  const step = deep / 8;
+  const size = w * h * step;
+  const [where, length] = page.t322 ? ['t324', 't325'] : ['t273', 't279'];
+  const each = page[where]?.length / n;
+  const unread = () => fail('아직 지원하지 않는 방식으로 저장된 TIFF 그림이에요.');
+  if (!Number.isInteger(step) || !Number.isInteger(each) || page[length]?.length !== each * n) throw unread();
+  const out = new Uint8Array(size * n);
+  for (let c = 0; c < n; c++) {
+    // 색 하나를 흑백 그림 한 장처럼 푼다
+    const one = { ...page, t277: [1], t258: [deep], t262: [1], t284: [1], [where]: page[where].slice(c * each, (c + 1) * each), [length]: page[length].slice(c * each, (c + 1) * each) };
+    delete one.data;
+    decode(one);
+    if (!one.data || one.data.length < size) throw unread();
+    for (let i = 0; i < w * h; i++) for (let b = 0; b < step; b++) out[(i * n + c) * step + b] = one.data[i * step + b];
+    Object.assign(page, { isLE: one.isLE, width: one.width, height: one.height });
+  }
+  page.data = out;
+}
+
+const TIFF_PACKING = new Set([1, 2, 3, 4, 5, 6, 7, 8, 32773, 32809, 32946, 34316, 34713, 34676, 65000]);
+const TIFF_COLORS_UNREAD = new Set([8, 9, 10]); // Lab 계열
+
 async function tiff(bytes) {
+  if (bytes[2] === 0x2b || bytes[3] === 0x2b) throw fail('4GB 가 넘는 그림용 방식(BigTIFF)은 아직 열지 못해요.');
   const { default: UTIF } = await import('utif2');
   const buffer = copy(bytes);
   const pages = UTIF.decode(buffer).filter((p) => p.t256 && p.t257 && !(p.t254?.[0] & 1)); // 미리보기용 작은 그림은 뺀다
+  // 풀지 못하는 방식은 엔진이 오류 없이 깨진 그림을 내놓으므로 미리 가려낸다
+  const bad = pages.find((p) => !TIFF_PACKING.has(p.t259?.[0] ?? 1) || TIFF_COLORS_UNREAD.has(p.t262?.[0]));
+  if (bad) throw fail('아직 지원하지 않는 방식으로 저장된 TIFF 그림이에요.');
   return pages.map((page) => {
     const way = page.t274?.[0] ?? 1; // 찍은 방향
     const w = page.t256[0];
@@ -51,7 +86,8 @@ async function tiff(bytes) {
     return {
       ...(way > 4 ? { w: h * ratio, h: w } : { w, h: h * ratio }),
       draw() {
-        UTIF.decodeImage(buffer, page);
+        if (page.t284?.[0] === 2 && page.t277?.[0] > 1) joinPlanes((p) => UTIF.decodeImage(buffer, p), page, w, h);
+        else UTIF.decodeImage(buffer, page);
         const rgba = UTIF.toRGBA8(page);
         const image = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, w * h * 4), w, h);
         delete page.data;
@@ -103,7 +139,7 @@ export default async function openRaster({ container, scroller, bytes, ext, onPa
   try {
     pages = await kind(bytes, ext);
   } catch (err) {
-    if (err?.userFacing) throw err;
+    if (err?.userFacing || err?.pieceMissing) throw err;
     console.warn(err);
     throw fail('그림 파일이 손상됐거나 지원하지 않는 방식으로 저장됐어요.');
   }

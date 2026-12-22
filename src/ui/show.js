@@ -155,6 +155,7 @@ export function createShow({ getPage, goToPage }) {
       viewer = v;
     },
     key(e) {
+      if (/^(Enter| )$/.test(e.key) && e.target.closest?.('.show-bar button')) return; // 단추를 누른 것
       if (/^(ArrowRight|ArrowDown|PageDown|Enter| |n|N)$/.test(e.key)) step(1);
       else if (/^(ArrowLeft|ArrowUp|PageUp|Backspace|p|P)$/.test(e.key)) step(-1);
       else if (e.key === 'Home') {

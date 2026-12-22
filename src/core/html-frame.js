@@ -39,7 +39,8 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const el of doc.querySelectorAll('script, iframe, frame, object, embed, base, link[rel~="stylesheet"][href^="http"], meta[http-equiv]')) el.remove();
   for (const el of doc.querySelectorAll('*')) {
-    for (const a of [...el.attributes]) if (/^on/i.test(a.name)) el.removeAttribute(a.name);
+    // attributes 라는 이름의 입력칸이 있는 양식은 el.attributes 가 그 입력칸을 가리킨다
+    for (const name of Element.prototype.getAttributeNames.call(el)) if (/^on/i.test(name)) Element.prototype.removeAttribute.call(el, name);
   }
   // 파일 안에 없는 그림(인터넷 주소, 함께 저장되지 않은 파일)은 깨진 그림 대신 설명 글만 남긴다
   for (const img of doc.querySelectorAll('img')) {
@@ -51,7 +52,8 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
   const tall = scroller.clientHeight || 800;
   const broad = scroller.clientWidth || 1000;
   const still = (s) =>
-    s.replace(/(-?\d*\.?\d+)(?:[dsl]?v(h|min|max)|vb)\b/gi, (_, n, unit) => {
+    s.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|(-?\d*\.?\d+)(?:[dsl]?v(h|min|max)|vb)\b/gi, (all, n, unit) => {
+      if (n === undefined) return all; // 서식에 심어 둔 그림·글꼴은 건드리지 않는다
       const base = unit?.toLowerCase() === 'min' ? Math.min(tall, broad) : unit?.toLowerCase() === 'max' ? Math.max(tall, broad) : tall;
       return `${((n * base) / 100).toFixed(2)}px`;
     });
@@ -107,10 +109,10 @@ export async function createHtmlFrame({ container, scroller, html, css = '', wid
     return true;
   };
   inner.addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href], area[href]');
-    if (!a) return;
+    const a = e.target.closest?.('a, area');
+    const href = a?.getAttribute('href') ?? a?.getAttribute('xlink:href'); // 그림(SVG) 안의 링크는 xlink:href 를 쓴다
+    if (href == null) return;
     e.preventDefault();
-    const href = a.getAttribute('href');
     if (href.startsWith('#')) goTo(unescapeHref(href.slice(1))) || goTo(href.slice(1));
     else if (!onLink?.(href)) openLink(href);
   });

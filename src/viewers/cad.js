@@ -125,9 +125,16 @@ const multiply = (m, n) => [
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 
+// 도는 각도. 한 바퀴를 넘거나 거꾸로 적힌 값, 깨진 값도 0 보다 크고 한 바퀴를 넘지 않게 한다
+function turnOf(from, to) {
+  const full = Math.PI * 2;
+  const span = to - from;
+  if (!Number.isFinite(span) || Math.abs(span) > 1e6) return full;
+  return span > 0 ? span : span + full * (Math.floor(-span / full) + 1);
+}
+
 function arcPoints(cx, cy, r, from, to) {
-  let span = to - from;
-  while (span <= 0) span += Math.PI * 2;
+  const span = turnOf(from, to);
   const n = Math.max(6, Math.ceil((span / (Math.PI * 2)) * 128));
   return Array.from({ length: n + 1 }, (_, i) => [cx + r * Math.cos(from + (span * i) / n), cy + r * Math.sin(from + (span * i) / n)]);
 }
@@ -214,8 +221,7 @@ function ellipsePoints(e) {
   const [cx, cy, mx, my] = [num(e, 10), num(e, 20), num(e, 11), num(e, 21)];
   const ratio = num(e, 40, 1) * (num(e, 230, 1) < 0 ? -1 : 1); // 뒤집힌 타원은 도는 방향이 반대다
   const from = num(e, 41, 0);
-  let to = num(e, 42, Math.PI * 2);
-  while (to <= from) to += Math.PI * 2;
+  const to = from + turnOf(from, num(e, 42, Math.PI * 2));
   const n = Math.max(12, Math.ceil(((to - from) / (Math.PI * 2)) * 128));
   return Array.from({ length: n + 1 }, (_, i) => {
     const t = from + ((to - from) * i) / n;
@@ -244,7 +250,7 @@ function hatchLoops(e) {
       const count = val(93);
       const vs = [];
       for (let k = 0; k < count && i < rows.length; k++) vs.push({ x: val(10), y: val(20), bulge: bulged ? val(42) : 0 });
-      points.push(...polyPoints(vs, true));
+      for (const p of polyPoints(vs, true)) points.push(p);
     } else {
       const edges = val(93);
       for (let k = 0; k < edges && i < rows.length; k++) {

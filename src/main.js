@@ -233,7 +233,7 @@ async function openSource(source, { stack = [] } = {}) {
       return;
     }
     console.error(err);
-    if (pieceMissing || /dynamically imported module|importing a module script/i.test(String(err?.message))) {
+    if (pieceMissing || err?.pieceMissing || /dynamically imported module|importing a module script/i.test(String(err?.message))) {
       err = navigator.onLine
         ? Object.assign(userError('앱이 새 버전으로 바뀌었어요', '아래 버튼을 눌러 새로 불러온 뒤 파일을 다시 열어 주세요.'), { reload: true })
         : userError('인터넷 연결이 한 번 필요해요', '이런 파일을 여는 기능을 아직 받아 두지 않았어요. 인터넷에 연결한 뒤 다시 열어 주세요. 한 번 받으면 다음부터는 인터넷 없이도 열려요.');
@@ -287,6 +287,7 @@ function leave() {
   refreshTools();
   syncHistory();
   recentList.refresh();
+  window.dispatchEvent(new Event('went-home'));
   els.viewport.scrollTo(0, 0);
   setTimeout(updateApp, 400);
 }
@@ -342,7 +343,8 @@ function showError(err) {
   button.className = 'btn-primary';
   button.textContent = err?.reload ? '새로 불러오기' : state.stack.length ? '목록으로 돌아가기' : '다른 파일 열기';
   button.addEventListener('click', () => (err?.reload ? location.reload() : state.stack.length ? leave() : pickFile()));
-  box.append(fileIcon(state.source?.name ?? ''), title, detail, button);
+  if (state.source?.name) box.append(fileIcon(state.source.name));
+  box.append(title, detail, button);
   els.host.replaceChildren(box);
   els.welcome.hidden = true;
   hideStatus();
@@ -958,12 +960,13 @@ els.viewport.addEventListener(
     const dy = t.clientY - start.y;
     const quick = e.timeStamp - start.time < 500;
     const still = vp.scrollWidth <= vp.clientWidth + 1;
-    if (quick && still && Math.abs(dx) > 60 && Math.abs(dy) < 40 && (state.neighbors.prev || state.neighbors.next) && VISUAL.has(state.format ?? formatOf(state.source?.name))) {
+    const over = e.over ?? e.target;
+    if (quick && still && !over.closest?.('input, .audio-card .keys-row') && Math.abs(dx) > 60 && Math.abs(dy) < 40 && (state.neighbors.prev || state.neighbors.next) && VISUAL.has(state.format ?? formatOf(state.source?.name))) {
       openNeighbor(dx < 0 ? 1 : -1);
       lastTap = null;
       return;
     }
-    if (!quick || Math.hypot(dx, dy) > 12 || !zoomable() || state.viewer?.find || (e.over ?? e.target).closest?.('a, button, input, video')) {
+    if (!quick || Math.hypot(dx, dy) > 12 || !zoomable() || state.viewer?.find || over.closest?.('a, button, input, video')) {
       lastTap = null;
       return;
     }
@@ -1051,6 +1054,10 @@ if (window.desktop) {
     else failOpen(files[0]?.name ?? '', '파일을 읽지 못했어요', '파일이 옮겨지거나 지워졌거나, 열 권한이 없어요.');
   });
   window.desktop.ready();
+  if (new URL(location.href).searchParams.has('crashed')) {
+    history.replaceState(null, '', location.pathname);
+    failOpen('', '문서를 보다가 화면이 멈췄어요', '문서가 이 컴퓨터에서 다루기에 너무 클 수 있어요. 다른 프로그램을 닫고 다시 열어 보세요.');
+  }
 }
 
 // 설치형 웹앱(PWA): 파일 연결로 실행된 경우
@@ -1074,14 +1081,17 @@ if ('launchQueue' in window) {
   receiving++;
   try {
     const cache = await caches.open('shared-files');
-    const res = await cache.match('shared-file');
-    if (!res) return;
-    const name = decodeURIComponent(res.headers.get('x-file-name') || 'shared');
-    const file = new File([await res.blob()], name);
-    await cache.delete('shared-file');
-    openSource(await toSource(file));
+    const got = [];
+    for (const req of await cache.keys()) {
+      const res = await cache.match(req);
+      got.push(new File([await res.blob()], decodeURIComponent(res.headers.get('x-file-name') || 'shared')));
+      await cache.delete(req);
+    }
+    if (!got.length) throw new Error('no shared file');
+    openSources(await Promise.all(got.map((f) => toSource(f))));
   } catch (err) {
     console.error(err);
+    failOpen('', '파일을 받지 못했어요', '다른 앱에서 파일을 넘겨받는 중에 문제가 생겼어요. 다시 공유해 주세요.');
   } finally {
     receiving--;
   }
@@ -1096,9 +1106,22 @@ if (isNative) {
     window.addEventListener('themechange', bars);
     bars();
     const DocIntent = registerPlugin('DocIntent');
-    DocIntent.addListener('open', async ({ path, name, size }) => {
-      openSource(fromUrl({ name, size, url: Capacitor.convertFileSrc(path), keepCopy: true }));
+    DocIntent.addListener('opening', () => showStatus('파일을 받는 중…'));
+    DocIntent.addListener('open', ({ files }) => {
+      openSources(files.map(({ path, name, size }) => fromUrl({ name, size, url: Capacitor.convertFileSrc(path), keepCopy: true })));
     });
+    // 넘겨받은 파일을 보는 중이면 첫 화면으로 나간 뒤에 지운다
+    let wipe = false;
+    const wipeNow = () => {
+      if (!wipe || state.source) return;
+      wipe = false;
+      DocIntent.clear().catch(() => {});
+    };
+    window.addEventListener('recents-cleared', () => {
+      wipe = true;
+      wipeNow();
+    });
+    window.addEventListener('went-home', wipeNow);
     DocIntent.addListener('error', ({ message }) => {
       console.error('DocIntent', message);
       failOpen('', '파일을 받지 못했어요', '다른 앱에서 파일을 넘겨받는 중에 문제가 생겼어요.');

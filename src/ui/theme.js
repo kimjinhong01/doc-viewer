@@ -9,9 +9,9 @@ function apply() {
   const choice = themeChoice();
   const theme = choice === 'system' ? (dark.matches ? 'dark' : 'light') : choice;
   document.documentElement.dataset.theme = theme;
-  const bar = theme === 'dark' ? '#1a1e27' : '#ffffff';
+  const bar = theme === 'dark' ? '#18191d' : '#ffffff';
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = bar;
-  window.desktop?.setTheme?.({ bar, ink: theme === 'dark' ? '#e8ebf2' : '#1a1f2b' });
+  window.desktop?.setTheme?.({ bar, ink: theme === 'dark' ? '#eceef2' : '#17191f' });
   window.dispatchEvent(new CustomEvent('themechange', { detail: theme }));
 }
 
@@ -21,4 +21,5 @@ export function setTheme(choice) {
 }
 
 dark.addEventListener('change', apply);
+window.addEventListener('storage', (e) => (e.key === 'dv-theme' || e.key === null) && apply()); // 다른 창에서 바꾼 경우
 apply();

@@ -48,11 +48,12 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       try {
         const form = await event.request.formData();
-        const file = form.getAll('file').find((f) => f && typeof f !== 'string');
-        if (file) {
-          const cache = await caches.open('shared-files');
+        const files = form.getAll('file').filter((f) => f && typeof f !== 'string');
+        const cache = await caches.open('shared-files');
+        for (const old of await cache.keys()) await cache.delete(old);
+        for (const [i, file] of files.entries()) {
           await cache.put(
-            new URL('shared-file', self.registration.scope).href,
+            new URL(`shared-file-${i}`, self.registration.scope).href,
             new Response(file, {
               headers: {
                 'content-type': file.type || 'application/octet-stream',

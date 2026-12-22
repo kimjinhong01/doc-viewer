@@ -5,7 +5,9 @@ import wasmUrl from '7z-wasm/7zz.wasm?url';
 async function start(bytes, input) {
   const lines = [];
   const print = (line) => lines.push(line);
-  const zip = await SevenZip({ locateFile: () => wasmUrl, print, printErr: print, noInitialRun: true });
+  const zip = await SevenZip({ locateFile: () => wasmUrl, print, printErr: print, noInitialRun: true }).catch((err) => {
+    throw Object.assign(new Error(String(err?.message ?? err)), { reason: 'missing' }); // 엔진 파일을 받지 못함
+  });
   zip.FS.writeFile(input, bytes);
   return {
     FS: zip.FS,

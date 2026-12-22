@@ -122,7 +122,9 @@ export function createPrint({ getPage, setStatus, hideStatus, toast }) {
       } else {
         const flow = document.createElement('div');
         flow.className = v.textRoot().querySelector('code, .code, pre') || v.textRoot().matches('code, .code, pre') ? 'flow mono' : 'flow';
-        flow.textContent = v.textRoot().innerText;
+        // 나눠 둔 긴 글은 화면 밖 부분이 innerText 에서 빠진다. 줄바꿈은 글 안에 그대로 있다
+        const text = v.textRoot();
+        flow.textContent = text.querySelector('.chunk') ? text.textContent : text.innerText;
         root.append(flow);
         style = document.createElement('style');
         style.textContent = '@page{margin:16mm;background:#fff}';

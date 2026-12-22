@@ -2,7 +2,7 @@
 // - 쪽 단위 문서: 쪽마다 글을 받아 세고, 화면에 그려진 쪽의 글자층에 표시한다.
 // - 글·웹 문서: 문서 전체의 글자에서 바로 찾는다.
 // - 엑셀: 엔진의 찾기를 쓴다.
-import { countIn, findRanges, squash, squashQuery } from '../core/text-search.js';
+import { MAX_RANGES, countIn, findRanges, squash, squashQuery } from '../core/text-search.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,7 +28,7 @@ export function createFind({ scroller, getPage }) {
 
   function updateCount() {
     const none = !query;
-    count.textContent = none ? '' : !hits.length ? (searching ? '찾는 중…' : '없어요') : `${active + 1} / ${hits.length}${searching ? '…' : ''}`;
+    count.textContent = none ? '' : !hits.length ? (searching ? '찾는 중…' : '없어요') : `${active + 1} / ${hits.length}${searching ? '…' : mode() === 'dom' && hits.length >= MAX_RANGES ? '+' : ''}`;
     bar.classList.toggle('none', !none && !searching && !hits.length);
     prev.disabled = next.disabled = !hits.length;
   }
@@ -130,7 +130,7 @@ export function createFind({ scroller, getPage }) {
         active = found.length ? 0 : -1;
         if (found.length) active = (await viewer.find.next()) ?? 0;
       } else if (kind === 'dom') {
-        hits = findRanges(viewer.textRoot(), query);
+        hits = (viewer.textRoots?.() ?? [viewer.textRoot()]).flatMap((root) => findRanges(root, query)).slice(0, MAX_RANGES);
         const top = scroller.getBoundingClientRect().top;
         const from = hits.findIndex((r) => r.getBoundingClientRect().top + (r.startContainer.ownerDocument.defaultView.frameElement?.getBoundingClientRect().top ?? 0) >= top);
         searching = false;

@@ -57,12 +57,33 @@ const modules = join(root, 'node_modules');
   console.log(`fonts copied → ${dest} (${files} files)`);
 }
 
+// 앱 화면 글꼴 (프리텐다드). 기기에 깔려 있지 않아도 어디서나 같은 모양으로 보이게 한다.
+// 문서에는 쓰지 않으므로 문서용 fonts.css 와 따로 둔다.
+{
+  const base = join(modules, 'pretendard', 'dist', 'web', 'variable');
+  const dest = join(root, 'public', 'fonts');
+  const text = readFileSync(join(base, 'pretendardvariable-dynamic-subset.css'), 'utf8');
+  let css = `${text.match(/\/\*[\s\S]*?\*\//)?.[0] ?? ''}\n`;
+  let files = 0;
+  for (const block of text.match(/@font-face\s*{[^}]*}/g) ?? []) {
+    const file = block.match(/\/([^/)]+\.woff2)\)/)[1];
+    const range = block.match(/unicode-range:\s*([^;]+);/)[1];
+    const name = `ui-${file.match(/(\d+)\.woff2$/)[1]}.woff2`;
+    copyFileSync(join(base, 'woff2-dynamic-subset', file), join(dest, 'files', name));
+    css += `@font-face{font-family:'DV UI';font-weight:45 920;font-display:swap;src:url(files/${name}) format('woff2');unicode-range:${range.trim()}}\n`;
+    files++;
+  }
+  if (files < 50) throw new Error('프리텐다드 글꼴 조각을 찾지 못했어요.');
+  writeFileSync(join(dest, 'ui-font.css'), css);
+  console.log(`UI font copied (${files} files)`);
+}
+
 // 들어 있는 오픈소스의 라이선스 글을 한 파일로 모은다 (앱 정보 화면에서 본다)
 {
   const PACKAGES = [
     '@rhwp/core', '@silurus/ooxml', '@silurus/ooxml-legacy-office', '@silurus/ooxml-opendocument', 'pdfjs-dist', 'three', '7z-wasm',
     '@discourse/heic', 'markdown-it', 'highlight.js', 'postal-mime', 'cfb', 'jszip', 'pako', 'ag-psd', 'utif2', 'docx-preview', 'exceljs', 'xlsx',
-    'office-crypto', '@noble/hashes', '@formulajs/formulajs', 'jstat', 'bessel', '@aiden0z/pptx-renderer', '@capacitor/core', '@fontsource/nanum-myeongjo', '@fontsource/noto-sans-kr',
+    'office-crypto', '@noble/hashes', '@formulajs/formulajs', 'jstat', 'bessel', '@aiden0z/pptx-renderer', '@capacitor/core', '@fontsource/nanum-myeongjo', '@fontsource/noto-sans-kr', 'pretendard',
   ];
   const line = '='.repeat(72);
   let text = '문서 뷰어에 들어 있는 오픈소스\n\n';
@@ -73,6 +94,8 @@ const modules = join(root, 'node_modules');
     const home = info.homepage || (typeof info.repository === 'string' ? info.repository : info.repository?.url) || '';
     text += `- ${name} ${info.version}\n`;
     const files = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /licen[sc]e|notice/i.test(e.name));
+    if (!files.length && existsSync(join(dir, 'dist', 'LICENSE.txt'))) files.push({ name: join('dist', 'LICENSE.txt') });
+    if (!files.length) console.warn('라이선스 글이 없음:', name);
     parts.push(`${line}\n${name} ${info.version}${home ? `\n${home}` : ''}\n${line}\n\n${files.map((e) => readFileSync(join(dir, e.name), 'utf8').trim()).join('\n\n')}\n`);
   }
   writeFileSync(join(root, 'public', 'licenses.txt'), `${text}\n${parts.join('\n\n')}`);

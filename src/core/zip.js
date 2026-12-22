@@ -102,7 +102,7 @@ export function readZip(bytes) {
       // 이 파일 하나만 든 ZIP. 7-Zip 은 한글 이름을 제대로 찾지 못하는 일이 많아 이름을 f 로 바꿔서 넘긴다
       single: () => wrapEntry(bytes, v, { p: at, offset, packed, size, nameLen, extraLen }),
       read() {
-        if (size > MAX_ENTRY) throw new Error('entry too large');
+        if (size > MAX_ENTRY) throw Object.assign(new Error('1GB 가 넘는 파일은 압축을 푼 다음 열어 주세요.'), { userFacing: true });
         const from = offset + 30 + v.getUint16(offset + 26, true) + v.getUint16(offset + 28, true);
         const raw = bytes.subarray(from, from + packed);
         if (method === 0) return raw.slice();

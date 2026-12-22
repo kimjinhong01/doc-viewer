@@ -79,8 +79,8 @@ export function showUpdateBar({ AppUpdate, tag, url, size }) {
     try {
       const { status } = await AppUpdate.install({ url });
       if (status === 'permission') {
-        sub.textContent = "설정에서 '이 출처 허용'을 켜고 돌아와서 [설치]를 다시 눌러 주세요";
-        go.textContent = '설치';
+        sub.textContent = "설정에서 '이 출처 허용'을 켜고 돌아와서 [계속]을 눌러 주세요";
+        go.textContent = '계속';
       } else {
         sub.textContent = "설치 화면에서 '업데이트'를 눌러 주세요";
         go.textContent = '다시 열기';

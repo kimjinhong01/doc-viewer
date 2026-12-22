@@ -41,8 +41,11 @@ export function countIn(squashed, query) {
   return n;
 }
 
+// 한 번에 표시하는 최대 개수. 이보다 많으면 표시하느라 화면이 느려진다
+export const MAX_RANGES = 5000;
+
 // root 안의 글자에서 query 를 찾아 DOM Range 목록으로 돌려준다.
-export function findRanges(root, query, limit = 5000) {
+export function findRanges(root, query, limit = MAX_RANGES) {
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, 4 /* 글자 */, {
     acceptNode: (n) => (/^(STYLE|SCRIPT|TITLE)$/.test(n.parentNode?.nodeName) ? 2 : 1),

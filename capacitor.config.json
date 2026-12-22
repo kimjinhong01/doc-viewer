@@ -2,8 +2,12 @@
   "appId": "app.docviewer.viewer",
   "appName": "문서 뷰어",
   "webDir": "dist",
+  "server": {
+    "errorPath": "old-webview.html"
+  },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "minWebViewVersion": 94
   },
   "plugins": {
     "SystemBars": {

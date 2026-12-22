@@ -105,6 +105,64 @@
   !insertmacro ${DO} "DocViewer.File" "pages"
   !insertmacro ${DO} "DocViewer.File" "numbers"
   !insertmacro ${DO} "DocViewer.File" "key"
+  !insertmacro ${DO} "DocViewer.Word" "dotm"
+  !insertmacro ${DO} "DocViewer.Word" "ott"
+  !insertmacro ${DO} "DocViewer.Excel" "xltm"
+  !insertmacro ${DO} "DocViewer.Excel" "xlt"
+  !insertmacro ${DO} "DocViewer.Excel" "ots"
+  !insertmacro ${DO} "DocViewer.PowerPoint" "potm"
+  !insertmacro ${DO} "DocViewer.PowerPoint" "pot"
+  !insertmacro ${DO} "DocViewer.PowerPoint" "otp"
+  !insertmacro ${DO} "DocViewer.File" "html"
+  !insertmacro ${DO} "DocViewer.File" "htm"
+  !insertmacro ${DO} "DocViewer.File" "xhtml"
+  !insertmacro ${DO} "DocViewer.File" "markdown"
+  !insertmacro ${DO} "DocViewer.File" "iso"
+  !insertmacro ${DO} "DocViewer.File" "cab"
+  !insertmacro ${DO} "DocViewer.File" "cb7"
+  !insertmacro ${DO} "DocViewer.File" "cbt"
+  !insertmacro ${DO} "DocViewer.File" "dwg"
+  !insertmacro ${DO} "DocViewer.File" "psb"
+  !insertmacro ${DO} "DocViewer.File" "jfif"
+  !insertmacro ${DO} "DocViewer.File" "apng"
+  !insertmacro ${DO} "DocViewer.File" "ico"
+  !insertmacro ${DO} "DocViewer.File" "nrw"
+  !insertmacro ${DO} "DocViewer.File" "srf"
+  !insertmacro ${DO} "DocViewer.File" "sr2"
+  !insertmacro ${DO} "DocViewer.File" "pef"
+  !insertmacro ${DO} "DocViewer.File" "srw"
+  !insertmacro ${DO} "DocViewer.File" "3fr"
+  !insertmacro ${DO} "DocViewer.File" "erf"
+  !insertmacro ${DO} "DocViewer.File" "mos"
+  !insertmacro ${DO} "DocViewer.File" "mrw"
+  !insertmacro ${DO} "DocViewer.File" "mp4"
+  !insertmacro ${DO} "DocViewer.File" "m4v"
+  !insertmacro ${DO} "DocViewer.File" "mov"
+  !insertmacro ${DO} "DocViewer.File" "webm"
+  !insertmacro ${DO} "DocViewer.File" "mkv"
+  !insertmacro ${DO} "DocViewer.File" "mp3"
+  !insertmacro ${DO} "DocViewer.File" "m4a"
+  !insertmacro ${DO} "DocViewer.File" "aac"
+  !insertmacro ${DO} "DocViewer.File" "wav"
+  !insertmacro ${DO} "DocViewer.File" "ogg"
+  !insertmacro ${DO} "DocViewer.File" "oga"
+  !insertmacro ${DO} "DocViewer.File" "opus"
+  !insertmacro ${DO} "DocViewer.File" "flac"
+  !insertmacro ${DO} "DocViewer.File" "weba"
+  !insertmacro ${DO} "DocViewer.File" "ttf"
+  !insertmacro ${DO} "DocViewer.File" "otf"
+  !insertmacro ${DO} "DocViewer.File" "ttc"
+  !insertmacro ${DO} "DocViewer.File" "otc"
+  !insertmacro ${DO} "DocViewer.File" "woff"
+  !insertmacro ${DO} "DocViewer.File" "woff2"
+  !insertmacro ${DO} "DocViewer.File" "srt"
+  !insertmacro ${DO} "DocViewer.File" "smi"
+  !insertmacro ${DO} "DocViewer.File" "vtt"
+  !insertmacro ${DO} "DocViewer.File" "ics"
+  !insertmacro ${DO} "DocViewer.File" "vcf"
+  !insertmacro ${DO} "DocViewer.File" "tex"
+  !insertmacro ${DO} "DocViewer.File" "toml"
+  !insertmacro ${DO} "DocViewer.File" "ini"
 !macroend
 
 !macro customInstall
@@ -126,5 +184,22 @@
   DeleteRegKey SHELL_CONTEXT "Software\Classes\DocViewer.Excel"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\DocViewer.PowerPoint"
   DeleteRegKey SHELL_CONTEXT "Software\Classes\DocViewer.File"
+  ; 완전히 지울 때는 최근 파일 목록 등 앱이 남긴 것도 지운다 (새 버전으로 덮어 깔 때는 남긴다)
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/KEEP_APP_DATA" $R1
+  ${if} ${errors}
+    ${ifNot} ${isUpdated}
+      ; "모든 사용자"로 깔았으면 $APPDATA 가 공용 폴더를 가리키므로 잠깐 되돌린다
+      ${if} $installMode == "all"
+        SetShellVarContext current
+      ${endIf}
+      RMDir /r "$APPDATA\문서 뷰어"
+      ${if} $installMode == "all"
+        SetShellVarContext all
+      ${endIf}
+    ${endIf}
+  ${endIf}
+  ClearErrors
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend

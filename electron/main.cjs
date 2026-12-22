@@ -92,9 +92,10 @@ function createWindow(paths = []) {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      backgroundThrottling: false, // 가려지거나 내려진 창을 쉬게 하면 여는 중인 문서가 그대로 멈춘다
     },
   });
-  const ctx = { win, ready: false, busy: paths.length > 0, pending: [...paths] };
+  const ctx = { win, ready: false, busy: paths.length > 0, pending: [...paths], crashes: [] };
   const { id } = win.webContents;
   windows.set(id, ctx);
   if (look.maximized && windows.size === 1) win.maximize();
@@ -116,6 +117,19 @@ function createWindow(paths = []) {
   // 화면을 새로 읽을 때만 기다린다 (문서를 열 때 생기는 주소 변화나 안쪽 틀은 상관없다)
   win.webContents.on('did-start-navigation', (e) => {
     if (e.isMainFrame && !e.isSameDocument) ctx.ready = false;
+  });
+
+  // 아주 큰 문서로 메모리가 바닥나면 화면만 죽는다. 하얀 창으로 남지 않게 첫 화면을 다시 띄운다
+  win.webContents.on('render-process-gone', (_e, { reason }) => {
+    if (reason === 'clean-exit' || win.isDestroyed()) return;
+    console.error('render-process-gone', reason);
+    const now = Date.now();
+    ctx.crashes = ctx.crashes.filter((t) => now - t < 60_000).concat(now);
+    ctx.ready = false;
+    ctx.busy = false;
+    ctx.pending = [];
+    if (ctx.crashes.length > 3) return win.destroy(); // 켜자마자 계속 죽으면 되풀이하지 않는다
+    win.loadURL(`${ORIGIN}/index.html?crashed=1`).catch(() => {});
   });
 
   win.on('close', () => {
@@ -181,8 +195,15 @@ function smoke(win) {
         logs.push(`js: ${JSON.stringify(out)}`);
       }
       if (process.env.DOCVIEWER_SMOKE_PDF) fs.writeFileSync(`${smokeOut}.pdf`, await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }));
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(smokeOut, img.toPNG());
+      // 그래픽 장치가 바쁘면 화면 저장이 실패할 때가 있다. 그래도 기록은 남기고 끝낸다
+      for (let i = 0; i < 3; i++) {
+        const img = await win.webContents.capturePage().catch((err) => void logs.push(`capture: ${err}`));
+        if (img) {
+          fs.writeFileSync(smokeOut, img.toPNG());
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       fs.writeFileSync(`${smokeOut}.log`, [`title: ${win.getTitle()}`, `windows: ${windows.size}`, ...logs].join('\n'));
       app.quit();
     }, Number(process.env.DOCVIEWER_SMOKE_WAIT || 5000));
@@ -216,11 +237,23 @@ const gotLock = smokeOut || app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', (_e, argv, cwd) => openPaths(filesFromArgv(argv, cwd)));
+  // 탐색기에서 여러 개를 골라 열면 파일마다 따로 불린다. 잠깐 모아서 한 창에서 넘겨 보게 한다
+  let waiting = [];
+  let timer = null;
+  app.on('second-instance', (_e, argv, cwd) => {
+    const paths = filesFromArgv(argv, cwd);
+    if (!paths.length && !timer) return void openPaths([]);
+    waiting.push(...paths);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      openPaths(waiting.splice(0));
+    }, 250);
+  });
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    look = { bar: '#ffffff', ink: '#1a1f2b', bounds: null, maximized: false, ...files.readJson('window.json', {}) };
+    look = { bar: '#ffffff', ink: '#17191f', bounds: null, maximized: false, ...files.readJson('window.json', {}) };
 
     protocol.handle('http', () => new Response('Forbidden', { status: 403 }));
     protocol.handle('https', serveApp);

@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1e27" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#18191d" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="광고 없는 문서 뷰어 — 한글, PDF, 워드, 엑셀, 파워포인트, 이미지, 압축 파일, 도면까지" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>문서 뷰어</title>
+    <link rel="stylesheet" href="./fonts/ui-font.css" />
     <script src="./theme.js"></script>
   </head>
   <body>
@@ -36,6 +37,9 @@
         <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6.5 10v.01M10 10v.01M14 10v.01M17.5 10v.01M8 14h8" /></symbol>
         <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="13" rx="2" /><path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h10A1.5 1.5 0 0 1 21 5.5v10a1.5 1.5 0 0 1-1.5 1.5H16" /></symbol>
         <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8v.01" /></symbol>
+        <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 17.5V5.5l10-2v12" /><circle cx="6.5" cy="17.5" r="2.5" /><circle cx="16.5" cy="15.5" r="2.5" /></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.9.9 0 0 0 1.38.76l10.6-6.8a.9.9 0 0 0 0-1.52L9.38 4.44A.9.9 0 0 0 8 5.2z" /></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4" /><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4" /></symbol>
         <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></symbol>
       </defs>
     </svg>
@@ -48,7 +52,7 @@
         <span class="file-name" id="file-name">문서 뷰어</span>
       </div>
 
-      <div class="tb-group" id="pager" hidden>
+      <div class="tb-group pill" id="pager" hidden>
         <button class="tb-btn icon wide-only" id="btn-prev" title="이전 쪽 (←)" aria-label="이전 쪽"><svg><use href="#i-up" /></svg></button>
         <label class="page-box">
           <input id="page-input" inputmode="numeric" autocomplete="off" aria-label="쪽 번호" />
@@ -57,7 +61,7 @@
         <button class="tb-btn icon wide-only" id="btn-next" title="다음 쪽 (→)" aria-label="다음 쪽"><svg><use href="#i-down" /></svg></button>
       </div>
 
-      <div class="tb-group wide-only" id="zoom-ctrl" hidden>
+      <div class="tb-group pill wide-only" id="zoom-ctrl" hidden>
         <button class="tb-btn icon" id="btn-zoom-out" title="축소 (Ctrl -)" aria-label="축소"><svg><use href="#i-minus" /></svg></button>
         <button class="tb-btn zoom-label" id="btn-zoom-label" title="화면에 맞춤 (Ctrl 0)" aria-label="배율, 누르면 화면에 맞춤">100%</button>
         <button class="tb-btn icon" id="btn-zoom-in" title="확대 (Ctrl +)" aria-label="확대"><svg><use href="#i-plus" /></svg></button>
@@ -84,24 +88,27 @@
     <div class="workspace">
       <aside class="panel" id="panel" aria-label="쪽 미리보기와 목차" hidden>
         <div class="panel-tabs" role="tablist">
-          <button role="tab" id="tab-thumbs" aria-selected="true">쪽</button>
-          <button role="tab" id="tab-outline" aria-selected="false">목차</button>
+          <button role="tab" id="tab-thumbs" aria-controls="thumbs" aria-selected="true">쪽</button>
+          <button role="tab" id="tab-outline" aria-controls="outline" aria-selected="false">목차</button>
           <button class="tb-btn icon panel-close" id="panel-close" aria-label="닫기"><svg><use href="#i-close" /></svg></button>
         </div>
-        <div class="thumbs" id="thumbs"></div>
-        <nav class="outline" id="outline" hidden></nav>
+        <div class="thumbs" id="thumbs" role="tabpanel" aria-labelledby="tab-thumbs"></div>
+        <div class="outline" id="outline" role="tabpanel" aria-labelledby="tab-outline" hidden></div>
       </aside>
 
       <main class="viewport" id="viewport" tabindex="-1">
         <section class="welcome" id="welcome">
           <div class="home">
             <div class="drop-card" id="drop-card">
-              <div class="sheets" aria-hidden="true"><i class="hwp">HWP</i><i class="pdf">PDF</i><i class="xls">XLS</i></div>
+              <div class="sheets" aria-hidden="true"><i class="doc ficon-tone">DOC</i><i class="hwp">HWP</i><i class="pdf">PDF</i><i class="xls">XLS</i><i class="ppt">PPT</i></div>
               <div class="drop-text">
-                <h1>어떤 파일이든 열어 보세요</h1>
-                <p><span class="when-mouse">여기로 끌어다 놓아도 돼요.</span> 파일은 이 기기 안에서만 열리고, 광고도 없어요.</p>
+                <h1>어떤 파일이든<br />바로 열어 보세요</h1>
+                <p>광고 없이, 파일은 이 기기 안에서만 열려요.</p>
               </div>
-              <button class="btn-primary" id="btn-open-big"><svg><use href="#i-open" /></svg>파일 열기</button>
+              <div class="drop-actions">
+                <button class="btn-primary" id="btn-open-big"><svg><use href="#i-open" /></svg>파일 열기</button>
+                <span class="when-mouse">또는 여기로 끌어다 놓기</span>
+              </div>
             </div>
             <section class="recent" id="recent" hidden>
               <header>
@@ -109,16 +116,17 @@
                 <button class="link-btn" id="recent-clear">모두 지우기</button>
               </header>
               <ul class="recent-list" id="recent-list"></ul>
+              <button class="btn-soft recent-more" id="recent-more" hidden></button>
               <p class="recent-note" id="recent-note" hidden></p>
             </section>
             <section class="formats">
               <h2>볼 수 있는 파일</h2>
-              <dl>
-                <div><dt>문서</dt><dd>한글 HWP·HWPX, PDF, 워드 DOCX·DOC·RTF·ODT, 전자책 EPUB</dd></div>
-                <div><dt>표·발표</dt><dd>엑셀 XLSX·XLS·CSV·ODS, 파워포인트 PPTX·PPT·ODP</dd></div>
-                <div><dt>그림·영상</dt><dd>JPG·PNG·HEIC·TIFF·PSD·카메라 RAW, 동영상, 소리</dd></div>
-                <div><dt>그 밖에</dt><dd>ZIP·7Z·RAR, 메일 EML·MSG, 도면 DXF, 3D STL·OBJ·GLB, 글꼴, HTML·MD·코드</dd></div>
-              </dl>
+              <ul>
+                <li><div class="minis" aria-hidden="true"><span class="ficon hwp">HWP</span><span class="ficon pdf">PDF</span><span class="ficon doc">DOC</span></div><h3>문서</h3><p>한글 HWP·HWPX, PDF, 워드 DOCX·DOC·RTF·ODT, 전자책 EPUB</p></li>
+                <li><div class="minis" aria-hidden="true"><span class="ficon xls">XLS</span><span class="ficon ppt">PPT</span></div><h3>표·발표</h3><p>엑셀 XLSX·XLS·CSV·ODS, 파워포인트 PPTX·PPT·ODP</p></li>
+                <li><div class="minis" aria-hidden="true"><span class="ficon img">IMG</span><span class="ficon img">RAW</span></div><h3>그림·영상·소리</h3><p>JPG·PNG·HEIC·TIFF·PSD, 카메라 RAW, MP4·MP3</p></li>
+                <li><div class="minis" aria-hidden="true"><span class="ficon zip">ZIP</span><span class="ficon mail">EML</span><span class="ficon cad">3D</span></div><h3>그 밖에</h3><p>ZIP·7Z·RAR, 메일 EML·MSG, 도면 DXF, 3D, 글꼴, HTML·MD·코드</p></li>
+              </ul>
             </section>
           </div>
         </section>

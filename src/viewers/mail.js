@@ -12,6 +12,12 @@ const unescapeId = (s) => {
   }
 };
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// 문자 방식을 적지 않고 한글을 그대로 넣은 첨부 이름
+function repairName(name) {
+  if (!/[\x80-\xff]/.test(name) || /[^\x00-\xff]/.test(name)) return name;
+  const fixed = decodeText(Uint8Array.from(name, (c) => c.charCodeAt(0)));
+  return /[가-힣]/.test(fixed) ? fixed : name;
+}
 const person = (p) => (!p ? '' : p.name && p.address && p.name !== p.address ? `${p.name} <${p.address}>` : p.name || p.address || '');
 
 // 문자 방식을 적지 않은 옛 한국 메일(EUC-KR)은 읽기 전에 UTF-8 로 바꿔 준다
@@ -50,7 +56,7 @@ async function readEml(bytes) {
     html: m.html,
     text: m.text,
     attachments: (m.attachments ?? []).map((a) => ({
-      name: a.filename || (a.mimeType === 'message/rfc822' ? '첨부된 메일.eml' : '이름 없는 첨부'),
+      name: (a.filename && repairName(a.filename)) || (a.mimeType === 'message/rfc822' ? '첨부된 메일.eml' : '이름 없는 첨부'),
       cid: a.contentId?.replace(/^<|>$/g, ''),
       type: a.mimeType,
       data: typeof a.content === 'string' ? new TextEncoder().encode(a.content) : new Uint8Array(a.content),
@@ -126,7 +132,7 @@ export default async function openMail({ container, scroller, bytes, openNested 
   card.append(head);
   container.append(card);
 
-  const { api } = await createHtmlFrame({
+  const { api, doc } = await createHtmlFrame({
     container: card,
     scroller,
     html: html || `<pre>${escape(mail.text || '(내용 없음)')}</pre>`,
@@ -136,6 +142,19 @@ export default async function openMail({ container, scroller, bytes, openNested 
   });
   return {
     ...api,
+    textRoots: () => [head, api.textRoot()],
+    // 인쇄는 본문 틀만 찍히므로 제목·보낸 사람을 잠깐 본문 앞에 넣는다
+    print() {
+      doc.querySelector('.print-head')?.remove();
+      const top = doc.createElement('div');
+      top.className = 'print-head';
+      top.innerHTML = `<style>.print-head{display:none}@media print{.print-head{display:block;margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid #999}.print-head b{display:block;font-size:17px;margin-bottom:8px}.print-head p{margin:2px 0;font-size:13px}}</style><b>${escape(title.textContent)}</b>${[...table.querySelectorAll('dt')]
+        .map((dt) => `<p>${escape(dt.textContent)}: ${escape(dt.nextElementSibling.textContent)}</p>`)
+        .join('')}${files.length ? `<p>첨부: ${escape(files.map((a) => a.name).join(', '))}</p>` : ''}`;
+      doc.body.prepend(top);
+      doc.defaultView.addEventListener('afterprint', () => top.remove(), { once: true });
+      api.print();
+    },
     destroy() {
       api.destroy();
       urls.forEach((u) => URL.revokeObjectURL(u));

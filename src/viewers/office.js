@@ -1,5 +1,7 @@
 // 워드·엑셀·파워포인트(신형/구형)와 오픈도큐먼트 뷰어.
 // @silurus/ooxml: Rust/WASM 해석기 + 캔버스 렌더러. 쪽 나눔, 차트, 조건부 서식, 암호 해제까지 한다.
+import { speedUpFontDemand } from '../core/font-demand.js';
+import { speedUpFind } from '../core/sheet-find.js';
 import { joinText } from '../core/copy-text.js';
 import { fixDocx } from '../core/docx-fixups.js';
 import { resolveStyleRefs } from '../core/docx-styleref.js';
@@ -17,6 +19,18 @@ const baseOptions = () => ({
   regionalFormat: 'ko-KR', // 날짜·음수 표시를 한국어 엑셀과 같게
   errorPlaceholder: { title: '표시하지 못한 부분이에요', detail: null },
 });
+
+// 엔진의 기본 한도(25만 칸)는 실제 업무 파일보다 작아서, 넘으면 빈 화면이 된다. 엑셀이 여는 크기까지 넓힌다.
+// 휴대폰은 메모리가 적어 그보다 낮춘다.
+const SMALL_DEVICE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
+const MB = 1024 * 1024;
+const SHEET_LIMITS = {
+  maxRows: 1_048_576,
+  maxCells: SMALL_DEVICE ? 1_600_000 : 6_000_000,
+  maxOwnedUtf8Bytes: (SMALL_DEVICE ? 128 : 384) * MB,
+  maxJsonBytes: (SMALL_DEVICE ? 256 : 1024) * MB,
+};
+const tooBig = (err) => err?.name === 'OoxmlResourceLimitError' || /resource limit/i.test(String(err?.message));
 
 const exactBuffer = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 
@@ -341,7 +355,7 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
   ]);
   const [{ fixWorkbook }, { fixOds }] = await Promise.all([import('../core/xlsx-fixups.js'), import('../core/odf-fixups.js')]);
   const plain = await fixOds(await fixWorkbook(await unlockLegacy(bytes, askPassword)));
-  const open = (data) => withPassword(askPassword, (password) => XlsxWorkbook.load(exactBuffer(data), { ...baseOptions(), legacyXls, ods, math, password }));
+  const open = (data) => withPassword(askPassword, (password) => XlsxWorkbook.load(exactBuffer(data), { ...baseOptions(), xlsxWorksheetLimits: SHEET_LIMITS, legacyXls, ods, math, password }));
   const workbook = await open(plain).catch(async (err) => {
     if (err?.code !== 'unsupported-content') throw err;
     const { relaxXls, XLS_LEVELS } = await import('../core/xls-fixups.js');
@@ -361,6 +375,7 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
     throw new Error('no sheets');
   }
   useKoreanFormats(workbook);
+  speedUpFontDemand(workbook);
   // 시트를 처음 읽을 때 숫자가 안 들어가는 열을 넓힌다
   const { widenColumns } = await import('../core/wide-columns.js');
   const load = workbook.getOrLoadWorksheet;
@@ -388,8 +403,29 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
   // Ctrl+휠 확대는 엑셀 뷰어가 직접 처리하므로 바깥 화면이 한 번 더 확대하지 않게 한다.
   container.addEventListener('wheel', (e) => (e.ctrlKey || e.metaKey) && e.stopPropagation());
 
+  // 시트를 읽지 못하면 빈 표 대신 까닭을 보여 준다. 다른 시트로는 그대로 옮겨 갈 수 있다.
+  const fail = document.createElement('div');
+  fail.className = 'sheet-fail';
+  fail.setAttribute('role', 'alert');
+  fail.hidden = true;
+  host.after(fail);
+  const showFail = (err) => {
+    const [title, detail] = tooBig(err)
+      ? ['시트가 너무 커요', '이 기기에서 한 번에 보여 줄 수 있는 크기를 넘었어요. 다른 시트는 볼 수 있어요.']
+      : ['이 시트를 표시하지 못했어요', '시트가 손상됐거나 아직 지원하지 않는 구성이에요. 다른 시트는 볼 수 있어요.'];
+    const h = document.createElement('h2');
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = detail;
+    fail.replaceChildren(h, p);
+    fail.hidden = false;
+  };
+
   let viewer;
   let applying = false;
+  let opened = false;
+  let engine = {};
+  let moving = 0; // 시트를 옮기는 중
   try {
     let sheetError = null;
     viewer = XlsxViewer.fromWorkbook(host, workbook, {
@@ -398,18 +434,36 @@ export async function openWorkbook({ container, bytes, askPassword, onZoomChange
       showZoomSlider: false,
       errorPlaceholder: baseOptions().errorPlaceholder,
       onScaleChange: (z) => !applying && onZoomChange?.(z),
+      onSheetChange: () => (fail.hidden = true),
       onError: (err) => {
         sheetError = err;
         console.error(err);
+        // 메모 풍선·줄 높이 같은 작은 오류로 멀쩡한 시트를 가리지 않는다
+        if (opened && (moving || tooBig(err) || engine.currentWorksheet === null)) showFail(err);
       },
     });
+    speedUpFind(viewer);
+    engine = viewer.engine ?? viewer; // 공개 API 가 아니라 없을 수도 있다
+    const go = engine.goToSheet;
+    if (typeof go === 'function') {
+      engine.goToSheet = async function (...args) {
+        moving++;
+        try {
+          return await go.apply(this, args);
+        } finally {
+          setTimeout(() => moving--, 0); // 오류 알림이 바로 뒤에 온다
+        }
+      };
+    }
     // 처음 보일 시트는 저장할 때 보던 시트가 아니라 숨겨지지 않은 첫 시트로 한다.
     const first = workbook.sheetNames.findIndex((_, i) => !workbook.isHidden(i));
     await viewer.goToSheet(Math.max(0, first));
     if (sheetError) throw sheetError;
+    opened = true;
   } catch (err) {
     viewer?.destroy();
     workbook.destroy();
+    if (tooBig(err)) throw Object.assign(new Error('이 기기에서 한 번에 보여 줄 수 있는 크기를 넘는 표예요.'), { title: '표가 너무 커요', userFacing: true });
     throw err;
   }
 

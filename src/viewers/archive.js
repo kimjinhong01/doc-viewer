@@ -10,23 +10,27 @@ const JUNK = /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i;
 function seven(job, bytes, more = {}) {
   const worker = new Worker(new URL('../core/seven-zip.worker.js', import.meta.url), { type: 'module' });
   return new Promise((resolve, reject) => {
-    worker.onmessage = ({ data }) => (data.ok ? resolve(data.ok) : reject(Object.assign(new Error(data.error), { reason: data.reason })));
+    worker.onmessage = ({ data }) => (data.ok ? resolve(data.ok) : reject(Object.assign(new Error(data.error), { reason: data.reason, pieceMissing: data.reason === 'missing' })));
     worker.onerror = (e) => reject(new Error(e.message || 'worker failed'));
     worker.postMessage({ job, bytes, ...more });
   }).finally(() => worker.terminate());
 }
 
 // 목록과, 목록의 파일을 꺼내는 함수. 암호로 잠긴 것은 askPassword 로 물어본다.
-async function readArchive(bytes, name, askPassword, source) {
+async function readArchive(bytes, name, ask, source) {
+  let asking = null; // 여러 쪽을 한꺼번에 풀 때 암호 창이 겹치지 않게 하나만 띄운다
+  const askPassword = (retry) => (asking ??= ask(retry).finally(() => (asking = null)));
   let password = source.unlock; // 안의 파일을 보고 돌아왔을 때 암호를 또 묻지 않게
   const unlocked = async (run) => {
     for (let retry = password !== undefined; ; retry = true) {
+      const used = password;
       try {
         const result = await run();
         source.unlock = password;
         return result;
       } catch (err) {
         if (err?.reason !== 'password') throw err;
+        if (password !== used) continue; // 그사이 다른 파일에서 새로 입력했다
         password = await askPassword(retry);
         if (password == null) {
           password = undefined;
@@ -74,7 +78,7 @@ export default async function openArchive({ container, scroller, source, bytes, 
   try {
     entries = await readArchive(bytes, name, askPassword, source);
   } catch (err) {
-    if (err?.cancelled) throw err;
+    if (err?.cancelled || err?.pieceMissing) throw err;
     console.warn('archive', err);
     throw fail('압축 파일이 손상됐거나 지원하지 않는 방식이에요.');
   }
@@ -94,6 +98,9 @@ export default async function openArchive({ container, scroller, source, bytes, 
   const pictures = files.filter((e) => IMAGE.test(e.name));
   if (/^cb[zrt7]$/.test(ext) && pictures.length) {
     const { openPictures } = await import('./raster.js');
+    // 잠긴 묶음은 여기서 암호를 받아 둔다. 쪽을 그리기 시작한 뒤에 물으면 창이 문서를 가린다
+    const locked = pictures.find((e) => e.encrypted);
+    if (locked) await extract(locked);
     const pages = pictures
       .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
       .map((entry) => {
@@ -172,7 +179,10 @@ export default async function openArchive({ container, scroller, source, bytes, 
     contentSize: () => null,
     setZoom() {},
     goToPage() {},
-    textRoot: () => list,
+    textRoot() {
+      while (shown < sorted.length) addMore(); // 찾기는 아직 펼치지 않은 파일도 찾아야 한다
+      return list;
+    },
     destroy() {},
   };
 }

@@ -22,7 +22,7 @@ function ensureEngine(setStatus) {
     setStatus?.('한글 엔진 준비 중…');
     ready = init({ module_or_path: wasmUrl }).catch((err) => {
       ready = null;
-      throw err;
+      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { pieceMissing: true });
     });
   }
   return ready;

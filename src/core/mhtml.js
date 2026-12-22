@@ -9,7 +9,7 @@ const latin1 = (bytes) => {
 const toBytes = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
 export const isMhtml = (bytes) =>
-  /^\s*(?:[\w-]+:[^\n]*\r?\n(?:[ \t][^\n]*\r?\n)*)*?content-type:\s*multipart\/(?:related|alternative|mixed)/i.test(latin1(bytes.subarray(0, 4096)));
+  /^\s*(?:[\w-]+:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*)*?content-type:\s*multipart\/(?:related|alternative|mixed)/i.test(latin1(bytes.subarray(0, 4096)));
 
 function split(raw) {
   const gap = /\r?\n\r?\n/.exec(raw);

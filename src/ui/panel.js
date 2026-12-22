@@ -53,6 +53,11 @@ export function createPanel({ goToPage, getPage, onToggle }) {
       releasePage: (i, el) => el.replaceChildren(),
     });
     thumbs.maxActive = 1; // 본문 그리기를 방해하지 않게 하나씩
+    thumbs.pages.forEach((p, i) => {
+      p.el.tabIndex = -1;
+      p.el.setAttribute('role', 'button');
+      p.el.setAttribute('aria-label', `${i + 1}쪽`);
+    });
     current(getPage());
   }
 
@@ -79,6 +84,8 @@ export function createPanel({ goToPage, getPage, onToggle }) {
     tabOutline.hidden = !outline.length;
     tabThumbs.setAttribute('aria-selected', String(!onOutline));
     tabOutline.setAttribute('aria-selected', String(onOutline));
+    tabThumbs.tabIndex = onOutline ? -1 : 0;
+    tabOutline.tabIndex = onOutline ? 0 : -1;
     thumbsEl.hidden = onOutline;
     outlineEl.hidden = !onOutline;
     if (!onOutline) {
@@ -105,10 +112,15 @@ export function createPanel({ goToPage, getPage, onToggle }) {
 
   function current(i) {
     if (!thumbs || panel.hidden || thumbsEl.hidden) return;
-    thumbsEl.querySelector('.page.current')?.classList.remove('current');
+    const old = thumbsEl.querySelector('.page.current');
+    old?.classList.remove('current');
+    old?.removeAttribute('aria-current');
+    if (old) old.tabIndex = -1;
     const el = thumbs.pages[i]?.el;
     if (!el) return;
     el.classList.add('current');
+    el.setAttribute('aria-current', 'page');
+    el.tabIndex = 0;
     const top = thumbs.pageTop(i);
     const from = thumbsEl.scrollTop;
     if (top < from + 12 || top + el.offsetHeight > from + thumbsEl.clientHeight - 24) thumbsEl.scrollTop = top - thumbsEl.clientHeight / 2 + el.offsetHeight / 2;
@@ -120,6 +132,34 @@ export function createPanel({ goToPage, getPage, onToggle }) {
     goToPage(Number(page.dataset.index));
     if (narrow()) close();
   });
+  // 자판: 위아래로 옮겨 다니고 Enter 로 연다
+  thumbsEl.addEventListener('keydown', (e) => {
+    const page = e.target.closest('.page');
+    if (!page) return;
+    const i = Number(page.dataset.index);
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: thumbs.pages.length - 1 }[e.key];
+    if (e.key === 'Enter' || e.key === ' ') page.click();
+    else if (to !== undefined) thumbs.pages[to]?.el.focus();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  outlineEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling;
+    next?.focus();
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  for (const [tab, other] of [[tabThumbs, tabOutline], [tabOutline, tabThumbs]]) {
+    tab.addEventListener('keydown', (e) => {
+      if (!/^Arrow(Left|Right)$/.test(e.key) || other.hidden) return;
+      e.preventDefault();
+      e.stopPropagation();
+      other.click();
+      other.focus();
+    });
+  }
   tabThumbs.addEventListener('click', () => {
     settings.set('panel-tab', 'thumbs');
     show('thumbs');
